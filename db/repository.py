@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 from dotenv import load_dotenv
 from typing import Any, List, Tuple, Optional
 
@@ -12,7 +13,7 @@ if not db_path:
 class DatabaseRepository:
     def __init__(self, db_path: str = db_path):
         self.db_path = db_path
-        # self.create_tables()
+        self.create_tables()
 
     def _connect(self) -> sqlite3.Connection:
         """Create a connection to the SQLite database."""
@@ -85,18 +86,57 @@ class DatabaseRepository:
         conn.close()
         return dict(client) if client else None
 
-    def add_new_client(self, name: str, phone: str, email: Optional[str] = None, gender: Optional[str] = None) -> int:
-        """Add a new client to the database."""
+    def record_visit_by_phone(
+        self,
+        phone: str,
+        name: str,
+        services: str,
+        total_amount: float,
+        payment_method: str,
+        visit_date: Optional[str] = None,
+        email: Optional[str] = None,
+        gender: Optional[str] = None,
+        consent: int = 1,
+        ) -> List[dict[str, int]]:
+        """Automatically creates and updates a client by phone and records a visit."""
+        timestamp = visit_date or datetime.now().isoformat()
+        initial_status = "pending" if consent else "opted_out"
+
         conn = self._connect()
         cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO clients (name, phone, email, gender) VALUES (?, ?, ?, ?)",
-            (name, phone, email, gender)
-        )
-        conn.commit()
-        client_id = cursor.lastrowid
-        conn.close()
-        return client_id
+        try:
+            row = cursor.execute("SELECT id FROM clients WHERE phone = ?", (phone,)).fetchone()
+            if row:
+                client_id = row["id"]
+                cursor.execute(
+                    '''
+                    UPDATE clients 
+                    SET name = ?, 
+                        email = COALESCE(?, email), 
+                        gender = COALESCE(?, gender), 
+                        consent = ?,
+                        visit_count = visit_count + 1,
+                        last_visit_at = ?
+                    WHERE id = ?''',
+                    (name, email, gender, consent, timestamp, client_id)
+                )
+            else:
+                result = cursor.execute(
+                    '''INSERT INTO clients (name, phone, email, gender, consent, visit_count, last_visit_at)
+                    VALUES (?, ?, ?, ?, ?, 1, ?)''',
+                    (name, phone, email, gender, consent, timestamp)
+                )
+                client_id = result.lastrowid
+
+            visit_result = cursor.execute(
+                '''INSERT INTO client_visits (client_id, visit_date, services, total_amount, payment_method, thank_you_status)
+                VALUES (?, ?, ?, ?, ?, ?)''',
+                (client_id, timestamp, services, total_amount, payment_method, initial_status)
+            )
+            return [{"client_id": client_id, "visit_id": visit_result.lastrowid}]
+        finally:
+            conn.commit()
+            conn.close()
 
     def add_client_visit(self, client_id: int, visit_date: str, services: str, total_amount: float, payment_method: str) -> int:
         """Add a new client visit to the database."""
@@ -234,18 +274,9 @@ if __name__ == "__main__":
     repo = DatabaseRepository()
     repo.create_tables()
     clients = repo.get_all_clients()
-    client_by_phone = repo.get_client_by_phone("1234567890")
-    # repo.add_client_visit(client_id=1, visit_date="2026-12-01T10:00:00", services="Haircut, Shampoo", total_amount=25.0, payment_method="Cash")
     candidates = repo.get_campaign_canditates_with_visits(cutoff_date="2026-12-01T00:00:00", max_visits_per_client=3)
-    client_visits = repo.get_individual_client_visits(client_id=1)
 
-    # client_id = repo.add_new_client("Dave Raber", "9856633210", "john.doe@example.com", "Male")
     print(candidates)
     for candidate in candidates:
         print(candidate)
-    # print([dict(candidate) for candidate in candidates])
-    # print(client_by_phone)
-    # print(client_id)
-    # for client in clients:
-    #     print(dict(client))
 
