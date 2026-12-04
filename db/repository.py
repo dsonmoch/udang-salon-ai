@@ -138,18 +138,6 @@ class DatabaseRepository:
             conn.commit()
             conn.close()
 
-    def add_client_visit(self, client_id: int, visit_date: str, services: str, total_amount: float, payment_method: str) -> int:
-        """Add a new client visit to the database."""
-        conn = self._connect()
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO client_visits (client_id, visit_date, services, total_amount, payment_method) VALUES (?, ?, ?, ?, ?)",
-            (client_id, visit_date, services, total_amount, payment_method)
-        )
-        conn.commit()
-        visit_id = cursor.lastrowid
-        conn.close()
-        return visit_id
 
     def update_client_visit_thank_you_status(self, visit_id: int, status: str) -> None:
         """Update the thank you status of a client visit."""
@@ -164,16 +152,6 @@ class DatabaseRepository:
         conn.commit()
         conn.close()
 
-    def update_client_visit_count_and_last_visit(self, client_id: int, visit_date: str) -> None:
-        """Update the visit count and last visit date of a client."""
-        conn = self._connect()
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE clients SET visit_count = visit_count + 1, last_visit_at = ? WHERE id = ?",
-            (visit_date, client_id)
-        )
-        conn.commit()
-        conn.close()
 
     def get_individual_client_visits(self, client_id: int) -> list[dict[str, Any]]:
         """Retrieve all visits for a specific client."""
