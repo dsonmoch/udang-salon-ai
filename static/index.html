@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Udang Salon — Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile backdrop -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Floating Left Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <path
+              d="M11 9.5C11 9.5 10.6 18.8 11.4 21.8C12.3 25 15.1 26.8 18.2 26.6C21.8 26.4 24.3 23.6 24.6 19.2C24.8 15.8 24.8 9.8 24.8 9.8M15 9.6C12.8 9.6 10.6 10.4 9.5 11.7M26.5 9.8C24.5 9.4 22.8 9.8 21.7 10.5"
+              stroke="white"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Udang Salon</span>
+        </div>
+      </div>
+
+      <nav class="nav-groups">
+        <div class="nav-group">
+          <p class="nav-label">Menu</p>
+          <button class="nav-item active" data-view="report" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <path d="M8 21h8M12 17v4" />
+            </svg>
+            <span>Report</span>
+          </button>
+          <button class="nav-item" data-view="checkin" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+              <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none" />
+            </svg>
+            <span>Check-In</span>
+          </button>
+          <button class="nav-item" data-view="clients" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+            <span>Clients</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <p class="nav-label">Engagement</p>
+          <button class="nav-item" data-view="transactions" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m22 2-7 20-4-9-9-4Z" />
+              <path d="M22 2 11 13" />
+            </svg>
+            <span>Transactions</span>
+          </button>
+          <button class="nav-item" data-view="campaigns" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+              <path d="M14 2v6h6M8 13h8M8 17h5" />
+            </svg>
+            <span>AI Campaigns</span>
+            <span class="nav-badge hidden" id="navPendingBadge">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <p class="nav-label">Tools</p>
+          <button class="nav-item" data-view="support" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />
+            </svg>
+            <span>Support Chat</span>
+          </button>
+          <button class="nav-item" data-view="settings" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+            <span>Settings</span>
+          </button>
+          <a class="nav-item" href="/docs" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span>API Docs</span>
+          </a>
+        </div>
+      </nav>
+
+      <!-- Bottom Dark Retention Card (matches Upgrade Pro card) -->
+      <div class="sidebar-promo">
+        <div class="promo-mark" aria-hidden="true">
+          <span>U</span>
+        </div>
+        <h3>AI Retention</h3>
+        <p id="promoSubtitle">Draft personalized offers for inactive clients</p>
+        <button class="promo-btn" id="promoActionBtn" type="button">Draft Offers</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-circle mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div>
+            <h1 id="pageTitle">Sales Report</h1>
+            <p class="date-subtitle" id="dateSubtitle">Loading...</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button class="icon-circle" id="quickSearchBtn" type="button" aria-label="Search clients">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </button>
+          <button class="icon-circle has-badge" id="alertsBtn" type="button" aria-label="Pending offers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="2" />
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+            </svg>
+            <span class="dot-badge hidden" id="headerAlertDot"></span>
+          </button>
+          <div class="profile-pill">
+            <div class="profile-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c1.6-3.8 5-6 8-6s6.4 2.2 8 6" />
+              </svg>
+            </div>
+            <div class="profile-meta">
+              <span class="profile-name">Udang Admin</span>
+              <span class="profile-role">Salon Manager</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Global Quick Search Bar -->
+      <div class="quick-search-bar hidden" id="quickSearchBar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          type="text"
+          id="quickSearchInput"
+          placeholder="Search client by name, phone, or email..."
+          autocomplete="off"
+        />
+        <button type="button" class="quick-search-close" id="quickSearchClose">Esc</button>
+      </div>
+
+      <!-- Toast Notification -->
+      <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+      <!-- VIEW 1: Salon Report (Dashboard matching reference image) -->
+      <section class="view active" id="view-report">
+        <div class="report-grid">
+          <!-- Left Column -->
+          <div class="report-left">
+            <!-- 2x2 KPI Cards -->
+            <div class="kpi-grid">
+              <!-- Hero Forest Green KPI -->
+              <article class="kpi-card kpi-hero">
+                <div class="kpi-top">
+                  <div class="kpi-icon-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
+                      <path d="M8 7h8M8 11h8M8 15h5" />
+                    </svg>
+                  </div>
+                  <span class="trend-pill positive" id="kpiRevenuePill">+0%</span>
+                </div>
+                <p class="kpi-title">Total Revenue</p>
+                <div class="kpi-bottom">
+                  <strong class="kpi-value" id="kpiRevenue">₹0</strong>
+                  <span class="kpi-sub" id="kpiRevenueSub">Avg ticket<br />₹0</span>
+                </div>
+              </article>
+
+              <!-- KPI 2 -->
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <div class="kpi-icon-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 3v18h18" />
+                      <path d="M8 17V9M13 17V5M18 17v-6" />
+                    </svg>
+                  </div>
+                  <span class="trend-pill positive" id="kpiVisitsPill">0 UPI</span>
+                </div>
+                <p class="kpi-title">Total Visits</p>
+                <div class="kpi-bottom">
+                  <strong class="kpi-value" id="kpiVisits">0</strong>
+                  <span class="kpi-sub" id="kpiVisitsSub">Thank-yous<br />0 pending</span>
+                </div>
+              </article>
+
+              <!-- KPI 3 -->
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <div class="kpi-icon-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                      <circle cx="8.5" cy="7" r="4" />
+                      <path d="M20 8v6M23 11h-6" />
+                    </svg>
+                  </div>
+                  <span class="trend-pill negative" id="kpiClientsPill">0 opted out</span>
+                </div>
+                <p class="kpi-title">Total Clients</p>
+                <div class="kpi-bottom">
+                  <strong class="kpi-value" id="kpiClients">0</strong>
+                  <span class="kpi-sub" id="kpiClientsSub">WhatsApp<br />0 opted in</span>
+                </div>
+              </article>
+
+              <!-- KPI 4 -->
+              <article class="kpi-card">
+                <div class="kpi-top">
+                  <div class="kpi-icon-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+                      <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none" />
+                    </svg>
+                  </div>
+                  <span class="trend-pill positive" id="kpiServicesPill">0 types</span>
+                </div>
+                <p class="kpi-title">Services Sold</p>
+                <div class="kpi-bottom">
+                  <strong class="kpi-value" id="kpiServices">0</strong>
+                  <span class="kpi-sub" id="kpiServicesSub">AI Offers<br />0 pending</span>
+                </div>
+              </article>
+            </div>
+
+            <!-- Wide Customer Habits Card -->
+            <article class="panel habits-card">
+              <div class="panel-header">
+                <div>
+                  <h2>Customer Habits</h2>
+                  <p class="panel-subtitle">Track your clients' monthly visit &amp; revenue habits</p>
+                </div>
+                <select class="pill-select" id="habitsModeSelect" aria-label="Chart mode">
+                  <option value="revenue_visits">Revenue &amp; Visits</option>
+                  <option value="upi_cash">UPI vs Cash</option>
+                </select>
+              </div>
+              <div class="chart-legend" id="habitsLegend"></div>
+              <div class="habits-chart-wrap" id="habitsChartWrap">
+                <svg id="habitsChartSvg" viewBox="0 0 640 240" preserveAspectRatio="xMidYMid meet"></svg>
+                <div class="chart-tooltip hidden" id="habitsTooltip"></div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Right Column -->
+          <div class="report-right">
+            <!-- Tall Sage Gradient Service Statistic Card -->
+            <article class="panel service-stat-card">
+              <div class="panel-header">
+                <div>
+                  <h2>Service Statistic</h2>
+                  <p class="panel-subtitle">Track your top salon services</p>
+                </div>
+                <span class="pill-tag" id="serviceStatTag">All time</span>
+              </div>
+
+              <div class="pie-wrap" id="servicePieWrap">
+                <svg id="servicePieSvg" viewBox="0 0 240 240"></svg>
+                <div class="chart-tooltip hidden" id="pieTooltip"></div>
+              </div>
+
+              <div class="service-stat-list" id="serviceStatList"></div>
+            </article>
+
+            <!-- Client Insights Overlapping Bubble Card -->
+            <article class="panel insights-card">
+              <div class="panel-header">
+                <div>
+                  <h2>Client Insights</h2>
+                  <p class="panel-subtitle">Retention, consent &amp; payment mix</p>
+                </div>
+                <span class="pill-tag light">Live</span>
+              </div>
+              <div class="insights-body">
+                <div class="bubble-wrap">
+                  <svg id="insightsBubbleSvg" viewBox="0 0 200 160"></svg>
+                </div>
+                <div class="insights-bars" id="insightsBars"></div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Reception Check-In -->
+      <section class="view" id="view-checkin">
+        <div class="two-col-layout">
+          <article class="panel form-panel">
+            <div class="panel-header">
+              <div>
+                <h2>10-Second Check-In &amp; Billing</h2>
+                <p class="panel-subtitle">Enter client phone to auto-fill returning profiles and log their visit</p>
+              </div>
+            </div>
+
+            <form id="checkinForm" class="stack-form">
+              <div class="form-row two">
+                <label class="field">
+                  <span>Phone Number *</span>
+                  <div class="input-with-btn">
+                    <input type="text" id="ciPhone" required placeholder="9854011223" />
+                    <button type="button" class="btn-secondary-sm" id="ciLookupBtn">Lookup</button>
+                  </div>
+                  <small class="field-hint" id="ciLookupHint"></small>
+                </label>
+                <label class="field">
+                  <span>Full Name *</span>
+                  <input type="text" id="ciName" required placeholder="e.g. Rohan Daimary" />
+                </label>
+              </div>
+
+              <div class="form-row three">
+                <label class="field">
+                  <span>Email (Optional)</span>
+                  <input type="email" id="ciEmail" placeholder="client@example.com" />
+                </label>
+                <label class="field">
+                  <span>Gender</span>
+                  <select id="ciGender">
+                    <option value="">Unspecified</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Payment Method *</span>
+                  <div class="segmented">
+                    <label class="seg-option">
+                      <input type="radio" name="ciPayment" value="UPI" checked />
+                      <span>UPI</span>
+                    </label>
+                    <label class="seg-option">
+                      <input type="radio" name="ciPayment" value="Cash" />
+                      <span>Cash</span>
+                    </label>
+                  </div>
+                </label>
+              </div>
+
+              <div class="field">
+                <span>Select Services *</span>
+                <div class="service-chips" id="serviceChips"></div>
+                <div class="input-with-btn mt-8">
+                  <input type="text" id="ciCustomService" placeholder="Add custom service (e.g. Keratin Treatment)" />
+                  <button type="button" class="btn-secondary-sm" id="ciAddServiceBtn">Add</button>
+                </div>
+              </div>
+
+              <div class="form-row two align-end">
+                <label class="field">
+                  <span>Total Amount (₹) *</span>
+                  <input type="number" id="ciAmount" required min="0" step="1" placeholder="550" />
+                </label>
+                <label class="switch-field">
+                  <input type="checkbox" id="ciConsent" checked />
+                  <span class="switch-slider"></span>
+                  <span>WhatsApp promotional consent</span>
+                </label>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="ciSubmitBtn">Record Visit</button>
+                <button type="button" class="btn-ghost" id="ciResetBtn">Clear</button>
+              </div>
+            </form>
+          </article>
+
+          <article class="panel side-summary-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Selected Summary</h2>
+                <p class="panel-subtitle">Review before saving visit</p>
+              </div>
+            </div>
+            <div class="summary-block">
+              <div class="summary-row"><span>Client</span><strong id="sumClient">—</strong></div>
+              <div class="summary-row"><span>Services</span><strong id="sumServices">None selected</strong></div>
+              <div class="summary-row"><span>Payment</span><strong id="sumPayment">UPI</strong></div>
+              <div class="summary-row total"><span>Total</span><strong id="sumTotal">₹0</strong></div>
+            </div>
+            <p class="panel-note">
+              Recording a visit automatically increments the client's visit count, updates
+              <code>last_visit_at</code>, and sets <code>thank_you_status</code> to
+              <code>pending</code> when WhatsApp consent is enabled.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Clients -->
+      <section class="view" id="view-clients">
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Salon Clients</h2>
+              <p class="panel-subtitle">Click any client row to inspect their complete visit history</p>
+            </div>
+            <input type="text" class="pill-input" id="clientsFilterInput" placeholder="Filter clients..." />
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Phone</th>
+                  <th>Gender</th>
+                  <th>Visits</th>
+                  <th>Last Visit</th>
+                  <th>Consent</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="clientsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 4: Transactions / Visits -->
+      <section class="view" id="view-transactions">
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Transactions &amp; Visits</h2>
+              <p class="panel-subtitle">Track bills, payment methods, and post-visit thank-you status</p>
+            </div>
+            <select class="pill-select" id="txPaymentFilter" aria-label="Filter by payment method">
+              <option value="all">All Payments</option>
+              <option value="UPI">UPI</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Client</th>
+                  <th>Services</th>
+                  <th>Amount</th>
+                  <th>Payment</th>
+                  <th>Thank-You</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="transactionsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 5: AI Campaigns (Human-in-the-Loop Approval) -->
+      <section class="view" id="view-campaigns">
+        <div class="campaigns-top">
+          <article class="panel draft-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Auto-Campaign Scheduler (No Human Intervention)</h2>
+                <p class="panel-subtitle">Automatically drafts &amp; sends service-based offers with anti-duplicate cooldown</p>
+              </div>
+              <span class="pill-tag dark" id="schedStatusTag">Paused</span>
+            </div>
+            <form id="schedulerForm" class="stack-form">
+              <div class="form-row three">
+                <label class="field">
+                  <span>Interval (minutes)</span>
+                  <input type="number" id="schedInterval" min="1" value="1440" required />
+                </label>
+                <label class="field">
+                  <span>Inactive Days (auto cutoff)</span>
+                  <input type="number" id="schedInactiveDays" min="0" value="30" required />
+                </label>
+                <label class="field">
+                  <span>Cooldown Days (no duplicates)</span>
+                  <input type="number" id="schedCooldownDays" min="0" value="14" required />
+                </label>
+              </div>
+              <div class="form-row three align-end">
+                <label class="field">
+                  <span>Cutoff Date Override (optional)</span>
+                  <input type="datetime-local" id="schedCutoffOverride" />
+                </label>
+                <label class="field">
+                  <span>Max Visits Context</span>
+                  <input type="number" id="schedMaxVisits" min="1" value="3" required />
+                </label>
+                <label class="switch-field">
+                  <input type="checkbox" id="schedEnabled" />
+                  <span class="switch-slider"></span>
+                  <span>Enable auto-scheduler</span>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="schedSaveBtn">Save Schedule</button>
+                <button type="button" class="btn-secondary-sm" id="schedRunNowBtn">Run Now</button>
+              </div>
+            </form>
+            <p class="panel-note" id="schedLastRunNote">Last run: Never</p>
+          </article>
+        </div>
+
+        <div class="campaigns-top">
+          <article class="panel draft-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Template Header Image</h2>
+                <p class="panel-subtitle">Upload your JPG/PNG directly to Meta (no domain needed) or save a public image URL</p>
+              </div>
+              <span class="pill-tag dark" id="headerImageStatusTag">No image</span>
+            </div>
+            <div class="header-media-row">
+              <div class="header-media-preview" id="headerMediaPreview">
+                <span>No Image</span>
+              </div>
+              <div class="header-media-controls">
+                <div class="form-actions" style="padding-top:0;">
+                  <input type="file" id="campaignHeaderFileInput" accept="image/jpeg,image/png" class="hidden" />
+                  <button type="button" class="btn-primary-sm" id="uploadHeaderImageBtn">Upload JPG/PNG to Meta</button>
+                  <button type="button" class="btn-danger-sm hidden" id="removeHeaderImageBtn">Remove</button>
+                </div>
+                <div class="input-with-btn">
+                  <input type="url" id="campaignHeaderImageUrl" placeholder="Or paste a public https:// image URL..." />
+                  <button type="button" class="btn-secondary-sm" id="saveHeaderImageUrlBtn">Save URL</button>
+                </div>
+                <small class="field-hint" id="headerImageHint"></small>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="campaigns-top">
+          <article class="panel draft-panel">
+            <div class="panel-header">
+              <div>
+                <h2>AI Offer Campaign Engine</h2>
+                <p class="panel-subtitle">Draft non-repetitive WhatsApp offers with mandatory human approval</p>
+              </div>
+              <span class="pill-tag dark" id="campaignThreadTag">No active thread</span>
+            </div>
+            <form id="draftCampaignForm" class="inline-form">
+              <label class="field">
+                <span>Inactive since (cutoff date)</span>
+                <input type="datetime-local" id="campaignCutoff" value="2026-12-01T00:00" required />
+              </label>
+              <button type="submit" class="btn-primary" id="draftCampaignBtn">Draft AI Offers</button>
+            </form>
+            <div class="alert-banner hidden" id="campaignAlert"></div>
+          </article>
+        </div>
+
+        <div class="campaigns-grid">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Pending Human Approval</h2>
+                <p class="panel-subtitle">Approve or reject each draft before it enters the send queue</p>
+              </div>
+              <button type="button" class="btn-primary-sm hidden" id="submitApprovalsBtn">Submit Decisions</button>
+            </div>
+            <div id="pendingOffersList" class="offer-list"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Approved &amp; Ready to Send</h2>
+                <p class="panel-subtitle">Opted-in clients with approved unsent offers</p>
+              </div>
+              <button type="button" class="btn-primary-sm hidden" id="sendApprovedBatchBtn">Send All Approved</button>
+            </div>
+            <div id="approvedOffersList" class="offer-list"></div>
+          </article>
+        </div>
+
+        <article class="panel mt-18">
+          <div class="panel-header">
+            <div>
+              <h2>Sent Messages Log</h2>
+              <p class="panel-subtitle">All custom messages delivered to clients</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Client</th>
+                  <th>Message</th>
+                  <th>Sent At</th>
+                </tr>
+              </thead>
+              <tbody id="sentMessagesTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel mt-18">
+          <div class="panel-header">
+            <div>
+              <h2>All Offer History</h2>
+              <p class="panel-subtitle">Complete audit trail of pending, approved, rejected, and sent offers</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Client</th>
+                  <th>Message</th>
+                  <th>Status</th>
+                  <th>Sent At</th>
+                </tr>
+              </thead>
+              <tbody id="allOffersTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 6: Customer Support Chat Simulator -->
+      <section class="view" id="view-support">
+        <div class="two-col-layout">
+          <article class="panel chat-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Customer Support Simulator</h2>
+                <p class="panel-subtitle">Test the phone-scoped customer-facing LangGraph assistant</p>
+              </div>
+              <select class="pill-select" id="supportPhoneSelect" aria-label="Select customer"></select>
+            </div>
+
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-empty">Select a client and send a message to test the scoped support agent.</div>
+            </div>
+
+            <div class="quick-prompts">
+              <button type="button" class="prompt-chip" data-prompt="Can you check my profile and visit count?">My profile</button>
+              <button type="button" class="prompt-chip" data-prompt="Show my past salon visits.">Visit history</button>
+              <button type="button" class="prompt-chip" data-prompt="STOP promotional messages">STOP promos</button>
+            </div>
+
+            <form id="supportChatForm" class="chat-input-row">
+              <input type="text" id="supportInput" placeholder="Type a WhatsApp message..." required />
+              <button type="submit" class="btn-primary" id="supportSendBtn">Send</button>
+            </form>
+          </article>
+
+          <article class="panel side-summary-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Security Scope</h2>
+                <p class="panel-subtitle">Bound to verified sender phone</p>
+              </div>
+            </div>
+            <ul class="scope-list">
+              <li><strong>get_my_profile</strong> — reads only this caller's summary</li>
+              <li><strong>get_my_visit_history</strong> — reads only this caller's visits</li>
+              <li><strong>update_my_promotional_consent</strong> — handles STOP / opt-in</li>
+            </ul>
+            <p class="panel-note">
+              Admin tools (<code>get_all_clients</code>, campaign drafting, offer approvals) are never exposed to this agent.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 7: Settings -->
+      <section class="view" id="view-settings">
+        <div class="campaigns-grid">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>System Status</h2>
+                <p class="panel-subtitle">Live backend connectivity</p>
+              </div>
+              <button type="button" class="btn-secondary-sm" id="recheckHealthBtn">Recheck</button>
+            </div>
+            <div class="summary-block">
+              <div class="summary-row"><span>API Server</span><strong id="healthStatus">Checking...</strong></div>
+              <div class="summary-row"><span>Database</span><strong>SQLite (data/salon.db)</strong></div>
+              <div class="summary-row"><span>Swagger Docs</span><a href="/docs" target="_blank" rel="noopener">Open /docs</a></div>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Next Steps</h2>
+                <p class="panel-subtitle">Checklist for production launch</p>
+              </div>
+            </div>
+            <ul class="scope-list">
+              <li>Swap <code>MemorySaver</code> for a persistent SQLite checkpointer in LangGraph</li>
+              <li>Switch <code>get_llm()</code> to <code>langchain-google-genai</code> for native Gemini calls</li>
+              <li>Normalize phone numbers (10-digit vs <code>91...</code>) before WhatsApp webhook routing</li>
+              <li>Connect approved offers and 45-min thank-yous to APScheduler + Meta Cloud API</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Client Visit History Modal -->
+  <div class="modal-backdrop hidden" id="clientModalBackdrop">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalClientName">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalClientName">Client</h2>
+          <p class="panel-subtitle" id="modalClientMeta"></p>
+        </div>
+        <button type="button" class="icon-circle" id="modalCloseBtn" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Services</th>
+              <th>Amount</th>
+              <th>Payment</th>
+              <th>Thank-You</th>
+            </tr>
+          </thead>
+          <tbody id="modalVisitsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Client Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="deleteModalBackdrop">
+    <div class="modal-card" style="width:min(420px,100%);" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="deleteModalTitle">Delete Client</h2>
+          <p class="panel-subtitle" id="deleteModalSubtitle">This action cannot be undone.</p>
+        </div>
+        <button type="button" class="icon-circle" id="deleteModalCloseBtn" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <p class="panel-note" style="margin-top:0;margin-bottom:18px;" id="deleteModalBody"></p>
+      <div class="form-actions" style="justify-content:flex-end;">
+        <button type="button" class="btn-ghost" id="deleteCancelBtn">Cancel</button>
+        <button type="button" class="btn-danger-sm" style="padding:11px 18px;font-size:0.84rem;" id="deleteConfirmBtn">Delete Client</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

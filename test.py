@@ -11,10 +11,10 @@ url = f"https://graph.facebook.com/v22.0/{phone_id}/messages"
 headers = {"Authorization": f"Bearer {token}"}
 payload = {
     "messaging_product": "whatsapp",
-    "to": "918133837284",
+    "to": "917002498166",
     "type": "template",
     "template": {
-        "name": "hello_world",
+        "name": "3p_direct_integration_test_template",
         "language": {"code": "en_US"},
     },
 }
