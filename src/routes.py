@@ -9,7 +9,7 @@ from typing import Any, Literal, Optional
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
@@ -17,8 +17,10 @@ from pydantic import BaseModel, Field
 
 from db.repository import DatabaseRepository
 from src.agent import build_campaign_graph, build_support_graph
+from src.auth import require_admin
 
 router = APIRouter()
+admin_router = APIRouter(dependencies=[Depends(require_admin)])
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 MAX_HEADER_IMAGE_BYTES = 5 * 1024 * 1024  # Meta WhatsApp Cloud API limit (5 MB)
@@ -177,7 +179,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/dashboard/summary")
+@admin_router.get("/dashboard/summary")
 def dashboard_summary() -> dict[str, Any]:
     clients = repo.get_all_clients()
     visits = repo.get_all_visits()
@@ -296,12 +298,12 @@ def dashboard_summary() -> dict[str, Any]:
 # Client & Visit Endpoints
 # ---------------------------------------------------------------------------
 
-@router.get("/clients")
+@admin_router.get("/clients")
 def list_clients() -> list[dict[str, Any]]:
     return repo.get_all_clients()
 
 
-@router.get("/clients/{phone}")
+@admin_router.get("/clients/{phone}")
 def get_client(phone: str) -> dict[str, Any]:
     client = repo.get_client_by_phone(phone)
     if client is None:
@@ -309,12 +311,12 @@ def get_client(phone: str) -> dict[str, Any]:
     return client
 
 
-@router.get("/clients/{client_id}/visits")
+@admin_router.get("/clients/{client_id}/visits")
 def get_client_visits(client_id: int) -> list[dict[str, Any]]:
     return repo.get_individual_client_visits(client_id)
 
 
-@router.delete("/clients/{client_id}")
+@admin_router.delete("/clients/{client_id}")
 def delete_client(client_id: int) -> dict[str, Any]:
     deleted = repo.delete_client(client_id)
     if not deleted:
@@ -322,7 +324,7 @@ def delete_client(client_id: int) -> dict[str, Any]:
     return {"client_id": client_id, "deleted": True}
 
 
-@router.get("/visits")
+@admin_router.get("/visits")
 def list_visits() -> list[dict[str, Any]]:
     visits = repo.get_all_visits()
     for v in visits:
@@ -330,7 +332,7 @@ def list_visits() -> list[dict[str, Any]]:
     return visits
 
 
-@router.post("/visits")
+@admin_router.post("/visits")
 def record_visit(payload: RecordVisitRequest) -> dict[str, int]:
     result = repo.record_visit_by_phone(
         phone=payload.phone,
@@ -346,7 +348,7 @@ def record_visit(payload: RecordVisitRequest) -> dict[str, int]:
     return result[0]
 
 
-@router.patch("/visits/{visit_id}/thank-you-status")
+@admin_router.patch("/visits/{visit_id}/thank-you-status")
 def update_thank_you_status(
     visit_id: int,
     payload: ThankYouStatusUpdateRequest,
@@ -359,7 +361,7 @@ def update_thank_you_status(
 # Campaign Drafting & Human-in-the-Loop Approval Endpoints
 # ---------------------------------------------------------------------------
 
-@router.post("/campaigns/draft")
+@admin_router.post("/campaigns/draft")
 def draft_campaign(payload: DraftCampaignRequest) -> dict[str, Any]:
     thread_id = payload.thread_id or f"campaign-{uuid4().hex[:8]}"
     graph = build_campaign_graph(checkpointer=campaign_checkpointer)
@@ -401,7 +403,7 @@ def draft_campaign(payload: DraftCampaignRequest) -> dict[str, Any]:
     }
 
 
-@router.post("/campaigns/{thread_id}/approve")
+@admin_router.post("/campaigns/{thread_id}/approve")
 def approve_campaign(
     thread_id: str,
     payload: ApproveCampaignRequest,
@@ -430,7 +432,7 @@ def approve_campaign(
     }
 
 
-@router.post("/offers/send-approved")
+@admin_router.post("/offers/send-approved")
 def send_approved_offers_batch(
     payload: Optional[SendApprovedBatchRequest] = None,
 ) -> dict[str, Any]:
@@ -438,22 +440,22 @@ def send_approved_offers_batch(
     return _dispatch_approved_offers(header_image_url=image_url)
 
 
-@router.get("/offers")
+@admin_router.get("/offers")
 def list_all_offers() -> list[dict[str, Any]]:
     return repo.get_all_offer_messages()
 
 
-@router.get("/offers/pending")
+@admin_router.get("/offers/pending")
 def list_pending_offers() -> list[dict[str, Any]]:
     return repo.get_pending_offer_messages()
 
 
-@router.get("/offers/approved-unsent")
+@admin_router.get("/offers/approved-unsent")
 def list_approved_unsent_offers() -> list[dict[str, Any]]:
     return repo.get_approved_unsent_offers()
 
 
-@router.patch("/offers/{message_id}/status")
+@admin_router.patch("/offers/{message_id}/status")
 def update_offer_status(
     message_id: int,
     payload: OfferStatusUpdateRequest,
@@ -462,7 +464,7 @@ def update_offer_status(
     return {"message_id": message_id, "approval_status": payload.status, "updated": True}
 
 
-@router.post("/offers/{message_id}/mark-sent")
+@admin_router.post("/offers/{message_id}/mark-sent")
 def mark_offer_sent(message_id: int) -> dict[str, Any]:
     updated = repo.mark_offer_message_sent(message_id=message_id)
     if not updated:
@@ -473,7 +475,7 @@ def mark_offer_sent(message_id: int) -> dict[str, Any]:
     return {"message_id": message_id, "sent": True}
 
 
-@router.delete("/offers/{message_id}")
+@admin_router.delete("/offers/{message_id}")
 def delete_offer(message_id: int) -> dict[str, Any]:
     deleted = repo.delete_offer_message(message_id)
     if not deleted:
@@ -485,7 +487,7 @@ def delete_offer(message_id: int) -> dict[str, Any]:
 # Customer-Facing Help & Support Endpoint
 # ---------------------------------------------------------------------------
 
-@router.post("/support/chat")
+@admin_router.post("/support/chat")
 def support_chat(payload: SupportChatRequest) -> dict[str, str]:
     graph = build_support_graph(
         verified_phone=payload.verified_phone,
@@ -977,18 +979,52 @@ def verify_whatsapp_webhook(
 
 
 @router.post("/webhook/whatsapp")
-async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
+async def receive_whatsapp_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    from src.demo_whatsapp import process_demo_webhook_payload, should_route_to_demo
+
     body = await request.json()
+    if os.getenv("DEMO_MODE", "").strip().lower() in ("1", "true", "yes"):
+        background_tasks.add_task(process_demo_webhook_payload, body)
+        return {"status": "ok"}
+
     print("[WA WEBHOOK] payload received")
     for entry in body.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
+            contacts = value.get("contacts") or []
             for msg in value.get("messages", []):
+                sender_wa = msg.get("from", "")
+                if not sender_wa:
+                    continue
+
+                route_demo, exited_demo = should_route_to_demo(msg, sender_wa)
+                if exited_demo:
+                    continue
+                if route_demo:
+                    single_payload = {
+                        "entry": [
+                            {
+                                "changes": [
+                                    {
+                                        "value": {
+                                            "contacts": contacts,
+                                            "messages": [msg],
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                    background_tasks.add_task(process_demo_webhook_payload, single_payload)
+                    continue
+
                 if msg.get("type") != "text":
                     continue
-                sender_wa = msg.get("from", "")
                 text = (msg.get("text") or {}).get("body", "").strip()
-                if not sender_wa or not text:
+                if not text:
                     continue
 
                 verified_phone = _normalize_phone(sender_wa)
@@ -1008,6 +1044,38 @@ async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
                     _send_whatsapp_text(sender_wa, reply)
                 except Exception as exc:
                     print(f"[WA ERROR] {exc}")
+    return {"status": "ok"}
+
+
+@router.get("/webhook/whatsapp/demo")
+def verify_demo_whatsapp_webhook(
+    hub_mode: Optional[str] = Query(default=None, alias="hub.mode"),
+    hub_verify_token: Optional[str] = Query(default=None, alias="hub.verify_token"),
+    hub_challenge: Optional[str] = Query(default=None, alias="hub.challenge"),
+):
+    expected_token = (
+        os.getenv("DEMO_WHATSAPP_VERIFY_TOKEN")
+        or os.getenv("WHATSAPP_VERIFY_TOKEN", "")
+    ).strip()
+    if (
+        hub_mode == "subscribe"
+        and expected_token
+        and hub_verify_token == expected_token
+        and hub_challenge is not None
+    ):
+        return PlainTextResponse(content=hub_challenge)
+    raise HTTPException(status_code=403, detail="Webhook verification failed")
+
+
+@router.post("/webhook/whatsapp/demo")
+async def receive_demo_whatsapp_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    from src.demo_whatsapp import process_demo_webhook_payload
+
+    body = await request.json()
+    background_tasks.add_task(process_demo_webhook_payload, body)
     return {"status": "ok"}
 
 
@@ -1071,14 +1139,14 @@ def _send_whatsapp_thank_you(
 # Auto-Campaign & Thank-You Scheduler Endpoints
 # ---------------------------------------------------------------------------
 
-@router.get("/scheduler/settings")
+@admin_router.get("/scheduler/settings")
 def get_scheduler_settings() -> dict[str, Any]:
     from src.scheduler import get_scheduler_status
 
     return get_scheduler_status()
 
 
-@router.put("/scheduler/settings")
+@admin_router.put("/scheduler/settings")
 def update_scheduler_settings(payload: SchedulerSettingsRequest) -> dict[str, Any]:
     from src.scheduler import get_scheduler_status, sync_scheduler_job
 
@@ -1100,7 +1168,7 @@ def update_scheduler_settings(payload: SchedulerSettingsRequest) -> dict[str, An
     return get_scheduler_status()
 
 
-@router.put("/scheduler/thank-you-settings")
+@admin_router.put("/scheduler/thank-you-settings")
 def update_thank_you_settings(payload: ThankYouSettingsRequest) -> dict[str, Any]:
     from src.scheduler import get_scheduler_status, sync_scheduler_job
 
@@ -1119,21 +1187,21 @@ def update_thank_you_settings(payload: ThankYouSettingsRequest) -> dict[str, Any
     return get_scheduler_status()
 
 
-@router.post("/scheduler/run-now")
+@admin_router.post("/scheduler/run-now")
 def run_scheduler_now() -> dict[str, Any]:
     from src.scheduler import run_automated_campaign_job
 
     return run_automated_campaign_job()
 
 
-@router.post("/scheduler/run-thank-you-now")
+@admin_router.post("/scheduler/run-thank-you-now")
 def run_thank_you_now() -> dict[str, Any]:
     from src.scheduler import run_automated_thank_you_job
 
     return run_automated_thank_you_job()
 
 
-@router.post("/scheduler/{job_type}/start")
+@admin_router.post("/scheduler/{job_type}/start")
 def start_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
     from src.scheduler import get_scheduler_status, sync_scheduler_job
 
@@ -1142,7 +1210,7 @@ def start_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, An
     return get_scheduler_status()
 
 
-@router.post("/scheduler/{job_type}/stop")
+@admin_router.post("/scheduler/{job_type}/stop")
 def stop_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
     from src.scheduler import get_scheduler_status, sync_scheduler_job
 
@@ -1151,7 +1219,7 @@ def stop_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any
     return get_scheduler_status()
 
 
-@router.delete("/scheduler/{job_type}")
+@admin_router.delete("/scheduler/{job_type}")
 def delete_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
     from src.scheduler import get_scheduler_status, sync_scheduler_job
 
@@ -1164,12 +1232,12 @@ def delete_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, A
 # Campaign Template Header Image Endpoints (no public domain required)
 # ---------------------------------------------------------------------------
 
-@router.get("/campaigns/header-image")
+@admin_router.get("/campaigns/header-image")
 def get_campaign_header_image() -> dict[str, Any]:
     return _build_header_status()
 
 
-@router.post("/campaigns/header-image/upload")
+@admin_router.post("/campaigns/header-image/upload")
 def upload_campaign_header_image(payload: HeaderImageUploadRequest) -> dict[str, Any]:
     data_url = payload.data_url.strip()
     if "," not in data_url or not data_url.startswith("data:"):
@@ -1218,7 +1286,7 @@ def upload_campaign_header_image(payload: HeaderImageUploadRequest) -> dict[str,
     return _build_header_status()
 
 
-@router.put("/campaigns/header-image/url")
+@admin_router.put("/campaigns/header-image/url")
 def save_campaign_header_image_url(payload: HeaderImageUrlRequest) -> dict[str, Any]:
     url = (payload.header_image_url or "").strip() or None
     if url and not (url.startswith("https://") or url.startswith("http://")):
@@ -1227,7 +1295,7 @@ def save_campaign_header_image_url(payload: HeaderImageUrlRequest) -> dict[str, 
     return _build_header_status()
 
 
-@router.delete("/campaigns/header-image")
+@admin_router.delete("/campaigns/header-image")
 def delete_campaign_header_image() -> dict[str, Any]:
     settings = repo.get_scheduler_settings()
     image_path_str = settings.get("header_image_path") or ""
@@ -1298,12 +1366,12 @@ def _enrich_promo_offer(offer: dict[str, Any]) -> dict[str, Any]:
     return offer
 
 
-@router.get("/promo-offers")
+@admin_router.get("/promo-offers")
 def list_promo_offers() -> list[dict[str, Any]]:
     return [_enrich_promo_offer(o) for o in repo.get_all_promo_offers()]
 
 
-@router.post("/promo-offers")
+@admin_router.post("/promo-offers")
 def create_promo_offer(payload: CreatePromoOfferRequest) -> dict[str, Any]:
     from src.scheduler import sync_promo_offer_jobs
 
@@ -1343,7 +1411,7 @@ def create_promo_offer(payload: CreatePromoOfferRequest) -> dict[str, Any]:
     return enriched
 
 
-@router.post("/promo-offers/{offer_id}/banner")
+@admin_router.post("/promo-offers/{offer_id}/banner")
 def upload_promo_offer_banner(
     offer_id: int,
     payload: HeaderImageUploadRequest,
@@ -1369,7 +1437,7 @@ def upload_promo_offer_banner(
     return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
 
 
-@router.post("/promo-offers/{offer_id}/send-now")
+@admin_router.post("/promo-offers/{offer_id}/send-now")
 def send_promo_offer_now(offer_id: int) -> dict[str, Any]:
     from src.scheduler import run_promo_offer_job
 
@@ -1379,7 +1447,7 @@ def send_promo_offer_now(offer_id: int) -> dict[str, Any]:
     return run_promo_offer_job(offer_id)
 
 
-@router.post("/promo-offers/{offer_id}/start")
+@admin_router.post("/promo-offers/{offer_id}/start")
 def start_promo_offer_job(offer_id: int) -> dict[str, Any]:
     from src.scheduler import sync_promo_offer_jobs
 
@@ -1393,7 +1461,7 @@ def start_promo_offer_job(offer_id: int) -> dict[str, Any]:
     return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
 
 
-@router.post("/promo-offers/{offer_id}/stop")
+@admin_router.post("/promo-offers/{offer_id}/stop")
 def stop_promo_offer_job(offer_id: int) -> dict[str, Any]:
     from src.scheduler import sync_promo_offer_jobs
 
@@ -1405,7 +1473,7 @@ def stop_promo_offer_job(offer_id: int) -> dict[str, Any]:
     return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
 
 
-@router.delete("/promo-offers/{offer_id}")
+@admin_router.delete("/promo-offers/{offer_id}")
 def delete_promo_offer(offer_id: int) -> dict[str, Any]:
     from src.scheduler import sync_promo_offer_jobs
 
@@ -1419,3 +1487,63 @@ def delete_promo_offer(offer_id: int) -> dict[str, Any]:
             p.unlink()
     sync_promo_offer_jobs()
     return {"offer_id": offer_id, "deleted": True}
+
+
+# ---------------------------------------------------------------------------
+# Shareable Live Demo QR Code Endpoints (Admin-only)
+# ---------------------------------------------------------------------------
+
+def _build_wa_demo_url(phone: str, keyword: str = "DEMO") -> str:
+    from urllib.parse import quote
+
+    digits = _format_wa_recipient(phone)
+    if not digits:
+        raise HTTPException(status_code=400, detail="Enter a valid WhatsApp business number.")
+    text = quote((keyword or "DEMO").strip() or "DEMO")
+    return f"https://wa.me/{digits}?text={text}"
+
+
+@admin_router.get("/demo/config")
+def get_demo_config() -> dict[str, Any]:
+    from src.demo_whatsapp import active_demo_session_count
+
+    return {
+        "business_number": os.getenv("WHATSAPP_BUSINESS_NUMBER", "").strip(),
+        "active_sessions": active_demo_session_count(),
+    }
+
+
+@admin_router.get("/demo/qr")
+def get_demo_qr_svg(
+    phone: str = Query(..., description="WhatsApp business phone number"),
+    keyword: str = Query(default="DEMO"),
+):
+    import io
+    import segno
+    from fastapi.responses import Response
+
+    wa_url = _build_wa_demo_url(phone, keyword)
+    buf = io.BytesIO()
+    qr = segno.make(wa_url, error="m")
+    qr.save(buf, kind="svg", scale=8, border=2, dark="#063921", light="#ffffff")
+    return Response(content=buf.getvalue(), media_type="image/svg+xml")
+
+
+@admin_router.get("/demo/qr/png")
+def get_demo_qr_png(
+    phone: str = Query(..., description="WhatsApp business phone number"),
+    keyword: str = Query(default="DEMO"),
+):
+    import io
+    import segno
+    from fastapi.responses import Response
+
+    wa_url = _build_wa_demo_url(phone, keyword)
+    buf = io.BytesIO()
+    qr = segno.make(wa_url, error="m")
+    qr.save(buf, kind="png", scale=10, border=2, dark="#063921", light="#ffffff")
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/png",
+        headers={"Content-Disposition": 'attachment; filename="udang-salon-demo-qr.png"'},
+    )

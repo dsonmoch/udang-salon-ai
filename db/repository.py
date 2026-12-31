@@ -169,6 +169,23 @@ class DatabaseRepository:
             FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE
         )
         ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS admin_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS admin_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES admin_users (id) ON DELETE CASCADE
+        )
+        ''')
         conn.commit()
         conn.close()
 
@@ -1125,6 +1142,117 @@ class DatabaseRepository:
                 )
         conn.close()
         return list(grouped.values())
+
+    def has_admin_user(self) -> bool:
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute("SELECT 1 FROM admin_users LIMIT 1").fetchone()
+        conn.close()
+        return row is not None
+
+    def create_admin_user(self, username: str, password_hash: str) -> dict[str, Any]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
+            (username.strip().lower(), password_hash),
+        )
+        user_id = cursor.lastrowid
+        conn.commit()
+        row = cursor.execute(
+            "SELECT id, username, created_at FROM admin_users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else {}
+
+    def get_admin_by_username(self, username: str) -> Optional[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute(
+            "SELECT * FROM admin_users WHERE username = ?",
+            (username.strip().lower(),),
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def get_admin_by_id(self, user_id: int) -> Optional[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute(
+            "SELECT * FROM admin_users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def update_admin_password(self, user_id: int, password_hash: str) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE admin_users SET password_hash = ? WHERE id = ?",
+            (password_hash, user_id),
+        )
+        conn.commit()
+        conn.close()
+
+    def create_admin_session(self, token_hash: str, user_id: int, expires_at: str) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM admin_sessions WHERE expires_at <= ?",
+            (datetime.utcnow().isoformat(timespec="seconds"),),
+        )
+        cursor.execute(
+            "INSERT INTO admin_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (token_hash, user_id, expires_at),
+        )
+        conn.commit()
+        conn.close()
+
+    def get_admin_by_session_hash(self, token_hash: str) -> Optional[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute(
+            '''
+            SELECT u.id, u.username, s.expires_at
+            FROM admin_sessions s
+            JOIN admin_users u ON s.user_id = u.id
+            WHERE s.token_hash = ?
+            ''',
+            (token_hash,),
+        ).fetchone()
+        conn.close()
+        if not row:
+            return None
+        try:
+            exp_dt = datetime.fromisoformat(str(row["expires_at"]))
+        except ValueError:
+            return None
+        if exp_dt <= datetime.utcnow():
+            self.delete_admin_session(token_hash)
+            return None
+        return {"id": row["id"], "username": row["username"], "expires_at": row["expires_at"]}
+
+    def delete_admin_session(self, token_hash: str) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM admin_sessions WHERE token_hash = ?", (token_hash,))
+        conn.commit()
+        conn.close()
+
+    def delete_user_sessions(self, user_id: int, keep_token_hash: Optional[str] = None) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        if keep_token_hash:
+            cursor.execute(
+                "DELETE FROM admin_sessions WHERE user_id = ? AND token_hash != ?",
+                (user_id, keep_token_hash),
+            )
+        else:
+            cursor.execute("DELETE FROM admin_sessions WHERE user_id = ?", (user_id,))
+        conn.commit()
+        conn.close()
 
 
 if __name__ == "__main__":

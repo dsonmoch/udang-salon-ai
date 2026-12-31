@@ -146,9 +146,129 @@
       data = { detail: text };
     }
     if (!response.ok) {
+      if (response.status === 401 && !url.startsWith("/auth/")) {
+        showAuthOverlay(false);
+      }
       throw new Error((data && data.detail) || `Request failed (${response.status})`);
     }
     return data;
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin Authentication (Login / First-Time Setup / Logout)
+  // -------------------------------------------------------------------------
+
+  let authNeedsSetup = false;
+
+  function showAuthOverlay(needsSetup) {
+    authNeedsSetup = Boolean(needsSetup);
+    $("authError").classList.add("hidden");
+    $("authConfirmWrap").classList.toggle("hidden", !authNeedsSetup);
+    $("authPasswordConfirm").required = authNeedsSetup;
+    $("authPassword").minLength = authNeedsSetup ? 8 : 1;
+    $("authPassword").autocomplete = authNeedsSetup ? "new-password" : "current-password";
+    $("authTitle").textContent = authNeedsSetup ? "Create Admin Account" : "Udang Salon Admin";
+    $("authSubtitle").textContent = authNeedsSetup
+      ? "First-time setup — choose a strong admin password (min 8 chars)"
+      : "Sign in to manage clients, offers & WhatsApp automation";
+    $("authSubmitBtn").textContent = authNeedsSetup ? "Create Account & Sign In" : "Sign In";
+    $("authOverlay").classList.remove("hidden");
+    $("authUsername").focus();
+  }
+
+  function hideAuthOverlay(username) {
+    $("authOverlay").classList.add("hidden");
+    if (username && $("headerAdminName")) {
+      $("headerAdminName").textContent = username;
+    }
+  }
+
+  async function bootAuth() {
+    try {
+      const status = await api("/auth/status");
+      if (status.authenticated) {
+        hideAuthOverlay(status.username);
+        await loadAllData();
+      } else {
+        showAuthOverlay(status.needs_setup);
+      }
+    } catch (err) {
+      showAuthOverlay(false);
+      $("authError").textContent = `Could not check auth status: ${err.message}`;
+      $("authError").classList.remove("hidden");
+    }
+  }
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    const errEl = $("authError");
+    errEl.classList.add("hidden");
+    const username = $("authUsername").value.trim();
+    const password = $("authPassword").value;
+
+    if (authNeedsSetup) {
+      const confirm = $("authPasswordConfirm").value;
+      if (password.length < 8) {
+        errEl.textContent = "Password must be at least 8 characters.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (password !== confirm) {
+        errEl.textContent = "Passwords do not match.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+    }
+
+    const btn = $("authSubmitBtn");
+    btn.disabled = true;
+    try {
+      const endpoint = authNeedsSetup ? "/auth/setup" : "/auth/login";
+      const res = await api(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+      });
+      $("authForm").reset();
+      hideAuthOverlay(res.username);
+      showToast(`Signed in as ${res.username}.`);
+      await loadAllData();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api("/auth/logout", { method: "POST" });
+    } catch (_) {
+      // always show login overlay
+    }
+    showAuthOverlay(false);
+    showToast("Signed out.");
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    const btn = $("cpSaveBtn");
+    btn.disabled = true;
+    try {
+      await api("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: $("cpCurrent").value,
+          new_password: $("cpNew").value,
+        }),
+      });
+      $("changePasswordForm").reset();
+      showToast("Password updated!");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -213,6 +333,7 @@
       renderHeaderImageStatus();
       renderCampaigns();
       renderSupportCustomerOptions();
+      initDemoQrPanel();
       updateBadges();
     } catch (err) {
       showToast(`Failed to load salon data: ${err.message}`, true);
@@ -1833,6 +1954,44 @@
   }
 
   // -------------------------------------------------------------------------
+  // Shareable Demo QR Code
+  // -------------------------------------------------------------------------
+
+  async function initDemoQrPanel() {
+    let savedPhone = localStorage.getItem("udang_demo_qr_phone") || "";
+    try {
+      const cfg = await api("/demo/config");
+      $("demoActiveCountTag").textContent = `${cfg.active_sessions || 0} live`;
+      if (!savedPhone && cfg.business_number) {
+        savedPhone = cfg.business_number;
+      }
+    } catch (_) {
+      // ignore if offline
+    }
+    if (savedPhone) {
+      $("demoQrPhoneInput").value = savedPhone;
+      renderDemoQr(savedPhone);
+    }
+  }
+
+  function renderDemoQr(rawPhone) {
+    const digits = String(rawPhone || "").replace(/\D/g, "");
+    if (digits.length < 10) {
+      $("demoQrBox").classList.add("hidden");
+      return;
+    }
+    const waDigits = digits.length === 10 ? `91${digits}` : digits;
+    const waUrl = `https://wa.me/${waDigits}?text=DEMO`;
+    localStorage.setItem("udang_demo_qr_phone", waDigits);
+
+    $("demoQrImg").src = `/demo/qr?phone=${encodeURIComponent(waDigits)}&keyword=DEMO`;
+    $("demoWaLink").href = waUrl;
+    $("demoWaLink").textContent = waUrl;
+    $("demoDownloadPngBtn").href = `/demo/qr/png?phone=${encodeURIComponent(waDigits)}&keyword=DEMO`;
+    $("demoQrBox").classList.remove("hidden");
+  }
+
+  // -------------------------------------------------------------------------
   // Health Check
   // -------------------------------------------------------------------------
 
@@ -1993,7 +2152,25 @@
       }
     });
 
-    // Support chat
+    // Support chat & Demo QR
+    $("demoQrGenBtn").addEventListener("click", () => {
+      const val = $("demoQrPhoneInput").value.trim();
+      if (!val.replace(/\D/g, "")) {
+        showToast("Enter your WhatsApp business phone number.", true);
+        return;
+      }
+      renderDemoQr(val);
+    });
+    $("demoCopyLinkBtn").addEventListener("click", async () => {
+      const link = $("demoWaLink").textContent;
+      if (!link) return;
+      try {
+        await navigator.clipboard.writeText(link);
+        showToast("Demo link copied!");
+      } catch (_) {
+        showToast(link);
+      }
+    });
     $("supportPhoneSelect").addEventListener("change", renderChatMessages);
     $("supportChatForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -2003,10 +2180,13 @@
       btn.addEventListener("click", () => sendSupportMessage(btn.dataset.prompt));
     });
 
-    // Settings
+    // Auth & Settings
+    $("authForm").addEventListener("submit", handleAuthSubmit);
+    $("logoutBtn").addEventListener("click", handleLogout);
+    $("changePasswordForm").addEventListener("submit", handleChangePassword);
     $("recheckHealthBtn").addEventListener("click", checkHealth);
 
-    loadAllData();
+    bootAuth();
   }
 
   document.addEventListener("DOMContentLoaded", init);

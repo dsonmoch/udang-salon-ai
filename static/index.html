@@ -162,10 +162,17 @@
               </svg>
             </div>
             <div class="profile-meta">
-              <span class="profile-name">Udang Admin</span>
+              <span class="profile-name" id="headerAdminName">Udang Admin</span>
               <span class="profile-role">Salon Manager</span>
             </div>
           </div>
+          <button class="icon-circle" id="logoutBtn" type="button" title="Sign out" aria-label="Sign out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+          </button>
         </div>
       </header>
 
@@ -706,23 +713,53 @@
             </form>
           </article>
 
-          <article class="panel side-summary-panel">
-            <div class="panel-header">
-              <div>
-                <h2>Security Scope</h2>
-                <p class="panel-subtitle">Bound to verified sender phone</p>
+          <div class="side-stack">
+            <article class="panel side-summary-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Security Scope</h2>
+                  <p class="panel-subtitle">Bound to verified sender phone</p>
+                </div>
               </div>
-            </div>
-            <ul class="scope-list">
-              <li><strong>get_my_profile</strong> — reads only this caller's summary</li>
-              <li><strong>get_my_visit_history</strong> — reads only this caller's visits</li>
-              <li><strong>get_active_offers</strong> — shares active, non-expired salon offers</li>
-              <li><strong>update_my_promotional_consent</strong> — handles STOP / opt-in</li>
-            </ul>
-            <p class="panel-note">
-              Admin tools (<code>get_all_clients</code>, campaign drafting, offer approvals) are never exposed to this agent.
-            </p>
-          </article>
+              <ul class="scope-list">
+                <li><strong>get_my_profile</strong> — reads only this caller's summary</li>
+                <li><strong>get_my_visit_history</strong> — reads only this caller's visits</li>
+                <li><strong>get_active_offers</strong> — shares active, non-expired salon offers</li>
+                <li><strong>update_my_promotional_consent</strong> — handles STOP / opt-in</li>
+              </ul>
+              <p class="panel-note">
+                Admin tools (<code>get_all_clients</code>, campaign drafting, offer approvals) are never exposed to this agent.
+              </p>
+            </article>
+
+            <article class="panel side-summary-panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Shareable Demo QR Code</h2>
+                  <p class="panel-subtitle">Prospects scan to try the isolated demo (<code>DEMO</code> keyword)</p>
+                </div>
+                <span class="pill-tag dark" id="demoActiveCountTag">0 live</span>
+              </div>
+              <label class="field">
+                <span>WhatsApp Business Number</span>
+                <div class="input-with-btn">
+                  <input type="text" id="demoQrPhoneInput" placeholder="91XXXXXXXXXX" />
+                  <button type="button" class="btn-secondary-sm" id="demoQrGenBtn">Generate</button>
+                </div>
+              </label>
+              <div class="demo-qr-box hidden" id="demoQrBox">
+                <img id="demoQrImg" alt="WhatsApp Demo QR Code" />
+                <a id="demoWaLink" href="#" target="_blank" rel="noopener" class="demo-wa-link"></a>
+                <div class="form-actions" style="justify-content:center;padding-top:0;">
+                  <button type="button" class="btn-secondary-sm" id="demoCopyLinkBtn">Copy Link</button>
+                  <a id="demoDownloadPngBtn" href="#" class="btn-primary-sm" style="text-decoration:none;">Download PNG</a>
+                </div>
+              </div>
+              <p class="panel-note">
+                Real customers texting <strong>Hi</strong> stay on your live salon DB. Prospects scanning this send <strong>DEMO</strong> and enter <code>data/demo_salon.db</code> (<code>EXIT DEMO</code> to leave).
+              </p>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -999,19 +1036,67 @@
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Notes</h2>
-                <p class="panel-subtitle">WhatsApp Cloud API rules</p>
+                <h2>Admin Security</h2>
+                <p class="panel-subtitle">Update your admin password (signs out other devices)</p>
               </div>
             </div>
-            <ul class="scope-list">
-              <li>Messages outside a 24-hour customer reply window require an approved <strong>Meta template</strong>.</li>
-              <li>Offer messages automatically collapse newlines/extra spaces for template body parameters.</li>
-              <li>Changes saved above persist in SQLite and reschedule <code>APScheduler</code> immediately.</li>
-            </ul>
+            <form id="changePasswordForm" class="stack-form">
+              <label class="field">
+                <span>Current Password</span>
+                <input type="password" id="cpCurrent" required autocomplete="current-password" />
+              </label>
+              <label class="field">
+                <span>New Password (min 8 chars)</span>
+                <input type="password" id="cpNew" required minlength="8" autocomplete="new-password" />
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary-sm" id="cpSaveBtn">Change Password</button>
+              </div>
+            </form>
           </article>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Admin Login / First-Time Setup Overlay -->
+  <div class="auth-overlay hidden" id="authOverlay">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <path
+              d="M11 9.5C11 9.5 10.6 18.8 11.4 21.8C12.3 25 15.1 26.8 18.2 26.6C21.8 26.4 24.3 23.6 24.6 19.2C24.8 15.8 24.8 9.8 24.8 9.8M15 9.6C12.8 9.6 10.6 10.4 9.5 11.7M26.5 9.8C24.5 9.4 22.8 9.8 21.7 10.5"
+              stroke="white"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <div>
+          <h2 id="authTitle">Udang Salon Admin</h2>
+          <p class="panel-subtitle" id="authSubtitle">Sign in to manage clients, offers &amp; WhatsApp automation</p>
+        </div>
+      </div>
+
+      <form id="authForm" class="stack-form">
+        <label class="field">
+          <span>Username</span>
+          <input type="text" id="authUsername" required minlength="3" placeholder="admin" autocomplete="username" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="authPassword" required placeholder="••••••••" autocomplete="current-password" />
+        </label>
+        <label class="field hidden" id="authConfirmWrap">
+          <span>Confirm Password</span>
+          <input type="password" id="authPasswordConfirm" minlength="8" placeholder="Re-enter password" autocomplete="new-password" />
+        </label>
+        <div class="alert-banner hidden" id="authError" style="margin-top:0;"></div>
+        <button type="submit" class="btn-primary" style="width:100%;" id="authSubmitBtn">Sign In</button>
+      </form>
+    </div>
   </div>
 
   <!-- Client Visit History Modal -->
