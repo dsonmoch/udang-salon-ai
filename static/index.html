@@ -105,6 +105,13 @@
             </svg>
             <span>Support Chat</span>
           </button>
+          <button class="nav-item" data-view="knowledge" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+            </svg>
+            <span>Knowledge Base</span>
+          </button>
           <button class="nav-item" data-view="settings" type="button">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
@@ -725,6 +732,7 @@
                 <li><strong>get_my_profile</strong> — reads only this caller's summary</li>
                 <li><strong>get_my_visit_history</strong> — reads only this caller's visits</li>
                 <li><strong>get_active_offers</strong> — shares active, non-expired salon offers</li>
+                <li><strong>search_salon_knowledge</strong> — answers salon FAQs, prices &amp; timings from ChromaDB</li>
                 <li><strong>update_my_promotional_consent</strong> — handles STOP / opt-in</li>
               </ul>
               <p class="panel-note">
@@ -760,6 +768,69 @@
               </p>
             </article>
           </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Knowledge Base (RAG with ChromaDB + Gemini Embeddings) -->
+      <section class="view" id="view-knowledge">
+        <div class="campaigns-top">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Upload Salon Knowledge (PDF / Markdown)</h2>
+                <p class="panel-subtitle">Embedded with Gemini &amp; stored in ChromaDB so WhatsApp support answers accurately from your salon docs</p>
+              </div>
+              <span class="pill-tag dark" id="kbStatsTag">0 chunks</span>
+            </div>
+            <div class="form-actions" style="padding-top:0;align-items:center;flex-wrap:wrap;">
+              <input type="file" id="kbFileInput" accept=".pdf,.md,.markdown,application/pdf,text/markdown,text/plain" class="hidden" />
+              <button type="button" class="btn-primary" id="kbUploadBtn">Upload PDF or MD File</button>
+              <span class="panel-subtitle" id="kbMetaInfo" style="margin:0;">Vector DB: ChromaDB</span>
+            </div>
+            <div class="alert-banner hidden" id="kbAlert"></div>
+          </article>
+        </div>
+
+        <div class="two-col-layout">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Indexed Documents</h2>
+                <p class="panel-subtitle">Deleting a document removes its vectors from ChromaDB immediately</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Type</th>
+                    <th>Size</th>
+                    <th>Chunks</th>
+                    <th>Uploaded</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="kbDocsTableBody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Test RAG Retrieval</h2>
+                <p class="panel-subtitle">Preview what ChromaDB returns for a client question</p>
+              </div>
+            </div>
+            <form id="kbSearchForm" class="stack-form">
+              <div class="input-with-btn">
+                <input type="text" id="kbSearchInput" required placeholder="e.g. What are your opening hours?" />
+                <button type="submit" class="btn-primary-sm" id="kbSearchBtn">Search</button>
+              </div>
+            </form>
+            <div id="kbSearchResults" class="offer-list" style="margin-top:14px;"></div>
+          </article>
         </div>
       </section>
 

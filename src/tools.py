@@ -264,11 +264,26 @@ def create_customer_support_tools(verified_phone: str) -> list:
             for o in offers
         ]
 
+    @tool
+    def search_salon_knowledge(query: str) -> dict[str, Any]:
+        """Search uploaded salon PDF/Markdown documents (services, prices, timings, address, FAQs, policies).
+
+        Args:
+            query: Customer's question or topic to look up (e.g., "haircut price", "opening hours").
+        """
+        from src.rag import search_knowledge
+
+        matches = search_knowledge(query, top_k=4)
+        if not matches:
+            return {"found": False, "matches": []}
+        return {"found": True, "matches": matches}
+
     return [
         get_my_profile,
         get_my_visit_history,
         update_my_promotional_consent,
         get_active_offers,
+        search_salon_knowledge,
     ]
 
 

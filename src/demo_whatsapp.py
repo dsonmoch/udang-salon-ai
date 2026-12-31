@@ -436,11 +436,22 @@ def _build_demo_support_graph(repo: DatabaseRepository, verified_phone: str):
         repo.update_client_consent(client["id"], int(consent))
         return {"updated": True, "promotional_consent": consent}
 
+    @tool
+    def search_salon_knowledge(query: str) -> dict[str, Any]:
+        """Search uploaded salon PDF/Markdown documents (services, prices, timings, address, FAQs, policies)."""
+        from src.rag import search_knowledge
+
+        matches = search_knowledge(query, top_k=4)
+        if not matches:
+            return {"found": False, "matches": []}
+        return {"found": True, "matches": matches}
+
     demo_tools = [
         get_my_profile,
         get_my_visit_history,
         get_active_offers,
         update_my_promotional_consent,
+        search_salon_knowledge,
     ]
     model = get_llm().bind_tools(demo_tools)
 

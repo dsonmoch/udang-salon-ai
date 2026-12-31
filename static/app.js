@@ -25,6 +25,7 @@
     transactions: "Transactions",
     campaigns: "AI Campaigns",
     support: "Support Chat",
+    knowledge: "Knowledge Base",
     settings: "Settings",
   };
 
@@ -39,6 +40,7 @@
     approvedOffers: [],
     schedulerSettings: null,
     headerImageStatus: null,
+    knowledgeInfo: null,
     selectedServices: new Set(),
     pendingBannerDataUrl: null,
     pendingBannerFilename: null,
@@ -302,7 +304,7 @@
 
   async function loadAllData() {
     try {
-      const [summary, clients, visits, offers, pendingOffers, approvedOffers, schedSettings, headerStatus, promoOffers] =
+      const [summary, clients, visits, offers, pendingOffers, approvedOffers, schedSettings, headerStatus, promoOffers, knowledgeInfo] =
         await Promise.all([
           api("/dashboard/summary"),
           api("/clients"),
@@ -313,6 +315,7 @@
           api("/scheduler/settings"),
           api("/campaigns/header-image"),
           api("/promo-offers"),
+          api("/knowledge/documents"),
         ]);
 
       state.summary = summary;
@@ -324,11 +327,13 @@
       state.approvedOffers = approvedOffers;
       state.schedulerSettings = schedSettings;
       state.headerImageStatus = headerStatus;
+      state.knowledgeInfo = knowledgeInfo;
 
       renderReport();
       renderClients();
       renderTransactions();
       renderPromoOffers();
+      renderKnowledgeBase();
       renderSchedulerSettings();
       renderHeaderImageStatus();
       renderCampaigns();
@@ -1954,6 +1959,146 @@
   }
 
   // -------------------------------------------------------------------------
+  // Knowledge Base (RAG: ChromaDB + Gemini Embeddings)
+  // -------------------------------------------------------------------------
+
+  function formatFileSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function renderKnowledgeBase() {
+    const info = state.knowledgeInfo;
+    if (!info) return;
+
+    $("kbStatsTag").textContent = `${info.total_chunks || 0} chunk${info.total_chunks === 1 ? "" : "s"}`;
+    $("kbMetaInfo").textContent = `Vector DB: ${info.vector_store} · Embeddings: ${info.embedding_model}`;
+
+    const tbody = $("kbDocsTableBody");
+    const docs = info.documents || [];
+    if (!docs.length) {
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">No salon PDF or Markdown files uploaded yet.</div></td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = docs
+      .map(
+        (d) => `
+        <tr>
+          <td><strong>${escapeHtml(d.filename)}</strong></td>
+          <td><span class="status-badge dark" style="text-transform:uppercase">${escapeHtml(d.file_type)}</span></td>
+          <td>${formatFileSize(d.file_size)}</td>
+          <td><strong>${d.chunk_count || 0}</strong></td>
+          <td>${formatDateTimeShort(d.uploaded_at)}</td>
+          <td><button type="button" class="btn-danger-sm" data-kb-delete="${d.id}">Delete</button></td>
+        </tr>`
+      )
+      .join("");
+
+    tbody.querySelectorAll("[data-kb-delete]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await api(`/knowledge/documents/${btn.dataset.kbDelete}`, { method: "DELETE" });
+          showToast("Document deleted from ChromaDB.");
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function handleKnowledgeFileSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".pdf") && !lower.endsWith(".md") && !lower.endsWith(".markdown")) {
+      showToast("Only .pdf and .md files are supported.", true);
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("File must be 10 MB or smaller.", true);
+      e.target.value = "";
+      return;
+    }
+
+    const btn = $("kbUploadBtn");
+    const alert = $("kbAlert");
+    btn.disabled = true;
+    btn.textContent = "Embedding & Indexing...";
+    alert.classList.add("hidden");
+
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read file."));
+        reader.readAsDataURL(file);
+      });
+      const created = await api("/knowledge/upload", {
+        method: "POST",
+        body: JSON.stringify({ filename: file.name, data_url: dataUrl }),
+      });
+      alert.textContent = `Indexed "${created.filename}" (${created.chunk_count} chunk(s)) in ChromaDB!`;
+      alert.className = "alert-banner success";
+      showToast(`Indexed ${created.filename}!`);
+      await loadAllData();
+    } catch (err) {
+      alert.textContent = err.message;
+      alert.className = "alert-banner";
+      showToast("Upload failed — check banner for details.", true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Upload PDF or MD File";
+      e.target.value = "";
+    }
+  }
+
+  async function handleKnowledgeSearch(e) {
+    e.preventDefault();
+    const query = $("kbSearchInput").value.trim();
+    if (!query) return;
+    const btn = $("kbSearchBtn");
+    const box = $("kbSearchResults");
+    btn.disabled = true;
+    btn.textContent = "Searching...";
+    try {
+      const res = await api("/knowledge/search", {
+        method: "POST",
+        body: JSON.stringify({ query, top_k: 4 }),
+      });
+      const matches = res.matches || [];
+      if (!matches.length) {
+        box.innerHTML = `<div class="empty-state">No matching chunks found in ChromaDB.</div>`;
+        return;
+      }
+      box.innerHTML = matches
+        .map(
+          (m) => `
+          <div class="offer-card">
+            <div class="offer-card-head">
+              <strong>${escapeHtml(m.source)}</strong>
+              <span class="status-badge green">${Math.round((m.score || 0) * 100)}% match</span>
+            </div>
+            <p style="white-space:pre-wrap;font-size:0.8rem;">${escapeHtml(m.text)}</p>
+          </div>`
+        )
+        .join("");
+    } catch (err) {
+      box.innerHTML = `<div class="alert-banner" style="margin-top:0;">${escapeHtml(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Search";
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Shareable Demo QR Code
   // -------------------------------------------------------------------------
 
@@ -2151,6 +2296,11 @@
         btn.disabled = false;
       }
     });
+
+    // Knowledge Base (RAG)
+    $("kbUploadBtn").addEventListener("click", () => $("kbFileInput").click());
+    $("kbFileInput").addEventListener("change", handleKnowledgeFileSelected);
+    $("kbSearchForm").addEventListener("submit", handleKnowledgeSearch);
 
     // Support chat & Demo QR
     $("demoQrGenBtn").addEventListener("click", () => {

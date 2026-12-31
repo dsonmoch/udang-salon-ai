@@ -1547,3 +1547,134 @@ def get_demo_qr_png(
         media_type="image/png",
         headers={"Content-Disposition": 'attachment; filename="udang-salon-demo-qr.png"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# RAG Knowledge Base Endpoints (ChromaDB + Gemini Embeddings)
+# ---------------------------------------------------------------------------
+
+KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "data" / "knowledge_docs"
+MAX_KNOWLEDGE_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+class KnowledgeUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1)
+    data_url: str = Field(..., min_length=1)
+
+
+class KnowledgeSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1)
+    top_k: int = Field(default=4, ge=1, le=10)
+
+
+@admin_router.get("/knowledge/documents")
+def list_knowledge_documents() -> dict[str, Any]:
+    from src.rag import get_collection_count, get_embedding_model_name
+
+    docs = repo.get_all_knowledge_documents()
+    try:
+        total_chunks = get_collection_count()
+    except Exception:
+        total_chunks = sum(int(d.get("chunk_count") or 0) for d in docs)
+
+    return {
+        "documents": docs,
+        "total_chunks": total_chunks,
+        "embedding_model": get_embedding_model_name(),
+        "vector_store": "ChromaDB (data/chroma_db)",
+    }
+
+
+@admin_router.post("/knowledge/upload")
+def upload_knowledge_document(payload: KnowledgeUploadRequest) -> dict[str, Any]:
+    from src.rag import ingest_document
+
+    orig_name = Path(payload.filename).name
+    suffix = Path(orig_name).suffix.lower()
+    if suffix not in (".pdf", ".md", ".markdown"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only .pdf and .md (Markdown) files are supported.",
+        )
+    file_type = "pdf" if suffix == ".pdf" else "md"
+
+    data_url = payload.data_url.strip()
+    if "," not in data_url or not data_url.startswith("data:"):
+        raise HTTPException(status_code=400, detail="Invalid file data URL.")
+    _, b64_data = data_url.split(",", 1)
+
+    try:
+        raw_bytes = base64.b64decode(b64_data, validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not decode uploaded file.") from exc
+
+    if not raw_bytes or len(raw_bytes) > MAX_KNOWLEDGE_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail="File must be non-empty and 10 MB or smaller.",
+        )
+
+    KNOWLEDGE_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in orig_name)
+    stored_path = KNOWLEDGE_DIR / f"{uuid4().hex[:8]}_{safe_name}"
+    stored_path.write_bytes(raw_bytes)
+
+    doc = repo.add_knowledge_document(
+        filename=orig_name,
+        file_type=file_type,
+        file_path=str(stored_path),
+        file_size=len(raw_bytes),
+        chunk_count=0,
+    )
+    doc_id = doc["id"]
+
+    try:
+        chunk_count = ingest_document(stored_path, doc_id=doc_id, filename=orig_name)
+        repo.update_knowledge_document_chunks(doc_id, chunk_count)
+    except Exception as exc:
+        # Roll back file & DB record if extraction/embedding/Chroma fails.
+        if stored_path.exists():
+            stored_path.unlink()
+        repo.delete_knowledge_document(doc_id)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to index document with Gemini + ChromaDB: {exc}",
+        ) from exc
+
+    return repo.get_knowledge_document(doc_id) or doc
+
+
+@admin_router.delete("/knowledge/documents/{doc_id}")
+def delete_knowledge_document(doc_id: int) -> dict[str, Any]:
+    from src.rag import delete_document_chunks
+
+    doc = repo.delete_knowledge_document(doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    try:
+        delete_document_chunks(doc_id)
+    except Exception:
+        pass
+
+    file_path_str = doc.get("file_path") or ""
+    if file_path_str:
+        p = Path(file_path_str)
+        if p.is_file() and KNOWLEDGE_DIR.resolve() in p.resolve().parents:
+            p.unlink()
+
+    return {"doc_id": doc_id, "deleted": True}
+
+
+@admin_router.post("/knowledge/search")
+def search_knowledge_playground(payload: KnowledgeSearchRequest) -> dict[str, Any]:
+    from src.rag import search_knowledge
+
+    try:
+        matches = search_knowledge(payload.query, top_k=payload.top_k)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Knowledge search failed: {exc}",
+        ) from exc
+    return {"query": payload.query, "matches": matches}

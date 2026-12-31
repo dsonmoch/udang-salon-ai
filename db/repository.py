@@ -186,6 +186,17 @@ class DatabaseRepository:
             FOREIGN KEY (user_id) REFERENCES admin_users (id) ON DELETE CASCADE
         )
         ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS knowledge_documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            filename TEXT NOT NULL,
+            file_type TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            chunk_count INTEGER NOT NULL DEFAULT 0,
+            uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        ''')
         conn.commit()
         conn.close()
 
@@ -1253,6 +1264,72 @@ class DatabaseRepository:
             cursor.execute("DELETE FROM admin_sessions WHERE user_id = ?", (user_id,))
         conn.commit()
         conn.close()
+
+    def add_knowledge_document(
+        self,
+        filename: str,
+        file_type: str,
+        file_path: str,
+        file_size: int,
+        chunk_count: int = 0,
+    ) -> dict[str, Any]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            '''
+            INSERT INTO knowledge_documents (filename, file_type, file_path, file_size, chunk_count)
+            VALUES (?, ?, ?, ?, ?)
+            ''',
+            (filename, file_type, file_path, int(file_size), int(chunk_count)),
+        )
+        doc_id = cursor.lastrowid
+        conn.commit()
+        row = cursor.execute(
+            "SELECT * FROM knowledge_documents WHERE id = ?",
+            (doc_id,),
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else {}
+
+    def update_knowledge_document_chunks(self, doc_id: int, chunk_count: int) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE knowledge_documents SET chunk_count = ? WHERE id = ?",
+            (int(chunk_count), doc_id),
+        )
+        conn.commit()
+        conn.close()
+
+    def get_all_knowledge_documents(self) -> list[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        rows = cursor.execute(
+            "SELECT * FROM knowledge_documents ORDER BY id DESC"
+        ).fetchall()
+        conn.close()
+        return [dict(row) for row in rows]
+
+    def get_knowledge_document(self, doc_id: int) -> Optional[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute(
+            "SELECT * FROM knowledge_documents WHERE id = ?",
+            (doc_id,),
+        ).fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def delete_knowledge_document(self, doc_id: int) -> Optional[dict[str, Any]]:
+        existing = self.get_knowledge_document(doc_id)
+        if not existing:
+            return None
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM knowledge_documents WHERE id = ?", (doc_id,))
+        conn.commit()
+        conn.close()
+        return existing
 
 
 if __name__ == "__main__":
