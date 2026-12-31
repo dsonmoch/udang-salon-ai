@@ -38,7 +38,9 @@ def _draft_personalized_message(
             HumanMessage(content=prompt),
         ]
     )
-    return str(response.content).strip()
+    from src.routes import _extract_text
+
+    return _extract_text(response.content).strip()
 
 
 def run_automated_campaign_job() -> dict[str, Any]:

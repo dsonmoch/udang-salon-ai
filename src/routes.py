@@ -37,6 +37,21 @@ support_checkpointer = MemorySaver()
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _extract_text(content: Any) -> str:
+    """Normalize LLM message content (str or Gemini-style content block list) to plain text."""
+    if isinstance(content, str):
+        return content.replace("**", "")
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text", "")))
+        return "\n".join(p for p in parts if p).strip().replace("**", "")
+    return str(content or "").replace("**", "")
+
+
 def _parse_services(raw_services: Any) -> list[str]:
     if isinstance(raw_services, list):
         return [str(s).strip() for s in raw_services if str(s).strip()]
@@ -346,7 +361,7 @@ def draft_campaign(payload: DraftCampaignRequest) -> dict[str, Any]:
     return {
         "status": "completed",
         "thread_id": thread_id,
-        "summary": result["messages"][-1].content,
+        "summary": _extract_text(result["messages"][-1].content),
     }
 
 
@@ -375,7 +390,7 @@ def approve_campaign(
         "thread_id": thread_id,
         "approval_results": result.get("approval_results", []),
         "delivery": delivery,
-        "summary": result["messages"][-1].content,
+        "summary": _extract_text(result["messages"][-1].content),
     }
 
 
@@ -455,7 +470,7 @@ def support_chat(payload: SupportChatRequest) -> dict[str, str]:
 
     return {
         "verified_phone": payload.verified_phone,
-        "reply": result["messages"][-1].content,
+        "reply": _extract_text(result["messages"][-1].content),
     }
 
 
@@ -815,7 +830,8 @@ def _send_whatsapp_text(to_phone: str, body: str) -> None:
         "type": "text",
         "text": {"body": body},
     }
-    httpx.post(url, headers=headers, json=payload, timeout=15.0)
+    resp = httpx.post(url, headers=headers, json=payload, timeout=15.0)
+    print(f"[WA SEND] to={to_phone} status={resp.status_code} body={resp.text}")
 
 
 @router.get("/webhook/whatsapp")
@@ -838,6 +854,7 @@ def verify_whatsapp_webhook(
 @router.post("/webhook/whatsapp")
 async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
     body = await request.json()
+    print("[WA WEBHOOK] payload received")
     for entry in body.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
@@ -850,6 +867,7 @@ async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
                     continue
 
                 verified_phone = _normalize_phone(sender_wa)
+                print(f"[WA MSG] from={sender_wa} (normalized={verified_phone}) text={text!r}")
                 graph = build_support_graph(
                     verified_phone=verified_phone,
                     checkpointer=support_checkpointer,
@@ -860,11 +878,11 @@ async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
                         {"messages": [{"role": "user", "content": text}]},
                         config=config,
                     )
-                    reply = result["messages"][-1].content
+                    reply = _extract_text(result["messages"][-1].content)
+                    print(f"[WA REPLY] {reply!r}")
                     _send_whatsapp_text(sender_wa, reply)
-                except Exception:
-                    # Keep returning 200 so Meta does not retry failed LLM calls endlessly.
-                    pass
+                except Exception as exc:
+                    print(f"[WA ERROR] {exc}")
     return {"status": "ok"}
 
 
