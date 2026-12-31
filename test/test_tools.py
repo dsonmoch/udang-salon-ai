@@ -159,6 +159,7 @@ def test_customer_support_tools_scoped_to_verified_phone(temp_repo):
         "get_my_profile",
         "get_my_visit_history",
         "update_my_promotional_consent",
+        "get_active_offers",
     }
 
     profile = support_tools["get_my_profile"].invoke({})

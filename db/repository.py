@@ -80,28 +80,95 @@ class DatabaseRepository:
             header_media_id TEXT,
             header_media_phone_id TEXT,
             header_media_uploaded_at TEXT,
-            header_image_path TEXT
+            header_image_path TEXT,
+            offer_mode TEXT NOT NULL DEFAULT 'template',
+            offer_wa_template_name TEXT,
+            offer_wa_template_lang TEXT NOT NULL DEFAULT 'en',
+            offer_use_ai INTEGER NOT NULL DEFAULT 1,
+            offer_system_prompt TEXT,
+            offer_fallback_message TEXT,
+            thank_you_enabled INTEGER NOT NULL DEFAULT 0,
+            thank_you_delay_minutes INTEGER NOT NULL DEFAULT 45,
+            thank_you_check_interval_minutes INTEGER NOT NULL DEFAULT 5,
+            thank_you_new_clients_only INTEGER NOT NULL DEFAULT 0,
+            thank_you_message_template TEXT,
+            thank_you_wa_template_name TEXT,
+            thank_you_wa_template_lang TEXT NOT NULL DEFAULT 'en',
+            thank_you_google_review_url TEXT,
+            thank_you_instagram_url TEXT,
+            thank_you_last_run_at TEXT,
+            thank_you_last_run_summary TEXT
         )
         ''')
-        # Safely migrate existing DBs created before header image columns existed.
+        # Safely migrate existing DBs created before newer scheduler/message columns existed.
         existing_cols = {
             row["name"]
             for row in cursor.execute("PRAGMA table_info(scheduler_settings)").fetchall()
         }
-        for col_name in (
-            "header_image_url",
-            "header_media_id",
-            "header_media_phone_id",
-            "header_media_uploaded_at",
-            "header_image_path",
-        ):
+        migrations = [
+            ("header_image_url", "TEXT"),
+            ("header_media_id", "TEXT"),
+            ("header_media_phone_id", "TEXT"),
+            ("header_media_uploaded_at", "TEXT"),
+            ("header_image_path", "TEXT"),
+            ("offer_mode", "TEXT NOT NULL DEFAULT 'template'"),
+            ("offer_wa_template_name", "TEXT"),
+            ("offer_wa_template_lang", "TEXT NOT NULL DEFAULT 'en'"),
+            ("offer_use_ai", "INTEGER NOT NULL DEFAULT 1"),
+            ("offer_system_prompt", "TEXT"),
+            ("offer_fallback_message", "TEXT"),
+            ("thank_you_enabled", "INTEGER NOT NULL DEFAULT 0"),
+            ("thank_you_delay_minutes", "INTEGER NOT NULL DEFAULT 45"),
+            ("thank_you_check_interval_minutes", "INTEGER NOT NULL DEFAULT 5"),
+            ("thank_you_new_clients_only", "INTEGER NOT NULL DEFAULT 0"),
+            ("thank_you_message_template", "TEXT"),
+            ("thank_you_wa_template_name", "TEXT"),
+            ("thank_you_wa_template_lang", "TEXT NOT NULL DEFAULT 'en'"),
+            ("thank_you_google_review_url", "TEXT"),
+            ("thank_you_instagram_url", "TEXT"),
+            ("thank_you_last_run_at", "TEXT"),
+            ("thank_you_last_run_summary", "TEXT"),
+        ]
+        for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 cursor.execute(
-                    f"ALTER TABLE scheduler_settings ADD COLUMN {col_name} TEXT"
+                    f"ALTER TABLE scheduler_settings ADD COLUMN {col_name} {col_def}"
                 )
         cursor.execute(
             "INSERT OR IGNORE INTO scheduler_settings (id) VALUES (1)"
         )
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS promo_offers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            discount_label TEXT,
+            description TEXT NOT NULL,
+            banner_image_url TEXT,
+            banner_image_path TEXT,
+            banner_media_id TEXT,
+            banner_media_phone_id TEXT,
+            banner_media_uploaded_at TEXT,
+            expires_at TEXT,
+            interval_minutes INTEGER NOT NULL DEFAULT 1440,
+            cooldown_days INTEGER NOT NULL DEFAULT 14,
+            inactive_days INTEGER NOT NULL DEFAULT 0,
+            use_ai INTEGER NOT NULL DEFAULT 1,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_run_at TEXT,
+            last_run_summary TEXT
+        )
+        ''')
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS promo_offer_sends (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            offer_id INTEGER NOT NULL,
+            client_id INTEGER NOT NULL,
+            sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (offer_id) REFERENCES promo_offers (id) ON DELETE CASCADE,
+            FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE CASCADE
+        )
+        ''')
         conn.commit()
         conn.close()
 
@@ -505,30 +572,218 @@ class DatabaseRepository:
         cutoff_date_override: Optional[str],
         cooldown_days: int,
         max_visits_per_client: int,
+        offer_mode: Optional[str] = None,
+        offer_wa_template_name: Optional[str] = None,
+        offer_wa_template_lang: Optional[str] = None,
+        offer_use_ai: Optional[bool] = None,
+        offer_system_prompt: Optional[str] = None,
+        offer_fallback_message: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Update and return the auto-campaign scheduler settings."""
+        """Update and return the auto-campaign offer scheduler settings."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        fields = [
+            "enabled = ?",
+            "interval_minutes = ?",
+            "inactive_days = ?",
+            "cutoff_date_override = ?",
+            "cooldown_days = ?",
+            "max_visits_per_client = ?",
+        ]
+        params: list[Any] = [
+            int(enabled),
+            max(1, int(interval_minutes)),
+            max(0, int(inactive_days)),
+            cutoff_date_override or None,
+            max(0, int(cooldown_days)),
+            max(1, int(max_visits_per_client)),
+        ]
+        if offer_mode is not None:
+            mode = "text" if offer_mode.lower() == "text" else "template"
+            fields.append("offer_mode = ?")
+            params.append(mode)
+        if offer_wa_template_name is not None:
+            fields.append("offer_wa_template_name = ?")
+            params.append(offer_wa_template_name.strip() or None)
+        if offer_wa_template_lang is not None:
+            fields.append("offer_wa_template_lang = ?")
+            params.append(offer_wa_template_lang.strip() or "en")
+        if offer_use_ai is not None:
+            fields.append("offer_use_ai = ?")
+            params.append(int(offer_use_ai))
+        if offer_system_prompt is not None:
+            fields.append("offer_system_prompt = ?")
+            params.append(offer_system_prompt.strip() or None)
+        if offer_fallback_message is not None:
+            fields.append("offer_fallback_message = ?")
+            params.append(offer_fallback_message.strip() or None)
+
+        cursor.execute(
+            f"UPDATE scheduler_settings SET {', '.join(fields)} WHERE id = 1",
+            params,
+        )
+        conn.commit()
+        conn.close()
+        return self.get_scheduler_settings()
+
+    def update_thank_you_settings(
+        self,
+        thank_you_enabled: bool,
+        thank_you_delay_minutes: int,
+        thank_you_check_interval_minutes: int,
+        thank_you_new_clients_only: bool,
+        thank_you_message_template: Optional[str],
+        thank_you_wa_template_name: Optional[str],
+        thank_you_wa_template_lang: Optional[str],
+        thank_you_google_review_url: Optional[str],
+        thank_you_instagram_url: Optional[str],
+    ) -> dict[str, Any]:
+        """Update and return the post-visit / new-client thank-you automation settings."""
         conn = self._connect()
         cursor = conn.cursor()
         cursor.execute(
             '''
             UPDATE scheduler_settings
-            SET enabled = ?,
-                interval_minutes = ?,
-                inactive_days = ?,
-                cutoff_date_override = ?,
-                cooldown_days = ?,
-                max_visits_per_client = ?
+            SET thank_you_enabled = ?,
+                thank_you_delay_minutes = ?,
+                thank_you_check_interval_minutes = ?,
+                thank_you_new_clients_only = ?,
+                thank_you_message_template = ?,
+                thank_you_wa_template_name = ?,
+                thank_you_wa_template_lang = ?,
+                thank_you_google_review_url = ?,
+                thank_you_instagram_url = ?
             WHERE id = 1
             ''',
             (
-                int(enabled),
-                max(1, int(interval_minutes)),
-                max(0, int(inactive_days)),
-                cutoff_date_override or None,
-                max(0, int(cooldown_days)),
-                max(1, int(max_visits_per_client)),
+                int(thank_you_enabled),
+                max(0, int(thank_you_delay_minutes)),
+                max(1, int(thank_you_check_interval_minutes)),
+                int(thank_you_new_clients_only),
+                (thank_you_message_template or "").strip() or None,
+                (thank_you_wa_template_name or "").strip() or None,
+                (thank_you_wa_template_lang or "").strip() or "en",
+                (thank_you_google_review_url or "").strip() or None,
+                (thank_you_instagram_url or "").strip() or None,
             ),
         )
+        conn.commit()
+        conn.close()
+        return self.get_scheduler_settings()
+
+    def get_due_thank_you_visits(
+        self,
+        delay_minutes: int,
+        new_clients_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Retrieve pending opted-in visits eligible for automated thank-you messages."""
+        from datetime import timedelta
+
+        conn = self._connect()
+        cursor = conn.cursor()
+        query = '''
+            SELECT
+                v.id AS visit_id,
+                v.client_id,
+                c.name,
+                c.phone,
+                c.visit_count,
+                v.visit_date,
+                v.services,
+                v.total_amount,
+                v.payment_method,
+                v.thank_you_status
+            FROM client_visits v
+            JOIN clients c ON v.client_id = c.id
+            WHERE v.thank_you_status = 'pending'
+              AND c.consent = 1
+        '''
+        if new_clients_only:
+            query += " AND c.visit_count = 1"
+        query += " ORDER BY v.visit_date ASC"
+        rows = [dict(row) for row in cursor.execute(query).fetchall()]
+        conn.close()
+
+        cutoff = datetime.now() - timedelta(minutes=max(0, int(delay_minutes)))
+        due: list[dict[str, Any]] = []
+        for row in rows:
+            raw_date = str(row.get("visit_date") or "").strip()
+            if not raw_date:
+                continue
+            try:
+                visit_dt = datetime.fromisoformat(raw_date.replace("Z", ""))
+            except ValueError:
+                continue
+            if visit_dt <= cutoff:
+                due.append(row)
+        return due
+
+    def record_thank_you_run(self, summary: str) -> None:
+        """Record the timestamp and summary of the latest thank-you scheduler execution."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            '''
+            UPDATE scheduler_settings
+            SET thank_you_last_run_at = CURRENT_TIMESTAMP,
+                thank_you_last_run_summary = ?
+            WHERE id = 1
+            ''',
+            (summary,),
+        )
+        conn.commit()
+        conn.close()
+
+    def set_scheduler_enabled(self, job_type: str, enabled: bool) -> dict[str, Any]:
+        """Enable or stop a specific scheduler ('offer' or 'thank_you')."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        if job_type == "offer":
+            cursor.execute("UPDATE scheduler_settings SET enabled = ? WHERE id = 1", (int(enabled),))
+        elif job_type == "thank_you":
+            cursor.execute("UPDATE scheduler_settings SET thank_you_enabled = ? WHERE id = 1", (int(enabled),))
+        else:
+            conn.close()
+            raise ValueError(f"Unknown scheduler job type: {job_type}")
+        conn.commit()
+        conn.close()
+        return self.get_scheduler_settings()
+
+    def reset_scheduler_job(self, job_type: str) -> dict[str, Any]:
+        """Stop and reset a scheduler's config and run history back to defaults."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        if job_type == "offer":
+            cursor.execute(
+                '''
+                UPDATE scheduler_settings
+                SET enabled = 0,
+                    interval_minutes = 1440,
+                    inactive_days = 30,
+                    cutoff_date_override = NULL,
+                    cooldown_days = 14,
+                    max_visits_per_client = 3,
+                    last_run_at = NULL,
+                    last_run_summary = NULL
+                WHERE id = 1
+                '''
+            )
+        elif job_type == "thank_you":
+            cursor.execute(
+                '''
+                UPDATE scheduler_settings
+                SET thank_you_enabled = 0,
+                    thank_you_delay_minutes = 45,
+                    thank_you_check_interval_minutes = 5,
+                    thank_you_new_clients_only = 0,
+                    thank_you_last_run_at = NULL,
+                    thank_you_last_run_summary = NULL
+                WHERE id = 1
+                '''
+            )
+        else:
+            conn.close()
+            raise ValueError(f"Unknown scheduler job type: {job_type}")
         conn.commit()
         conn.close()
         return self.get_scheduler_settings()
@@ -604,7 +859,273 @@ class DatabaseRepository:
         conn.close()
         return self.get_scheduler_settings()
 
-    
+    @staticmethod
+    def _is_offer_expired(expires_at: Optional[str]) -> bool:
+        if not expires_at:
+            return False
+        try:
+            exp_dt = datetime.fromisoformat(str(expires_at).strip().replace("Z", ""))
+        except ValueError:
+            return False
+        return exp_dt <= datetime.now()
+
+    def create_promo_offer(
+        self,
+        title: str,
+        description: str,
+        discount_label: Optional[str] = None,
+        banner_image_url: Optional[str] = None,
+        expires_at: Optional[str] = None,
+        interval_minutes: int = 1440,
+        cooldown_days: int = 14,
+        inactive_days: int = 0,
+        use_ai: bool = True,
+        enabled: bool = True,
+    ) -> dict[str, Any]:
+        """Create a promotional offer and return the stored offer record."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            '''
+            INSERT INTO promo_offers (
+                title, discount_label, description, banner_image_url,
+                expires_at, interval_minutes, cooldown_days, inactive_days,
+                use_ai, enabled
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''',
+            (
+                title.strip(),
+                (discount_label or "").strip() or None,
+                description.strip(),
+                (banner_image_url or "").strip() or None,
+                (expires_at or "").strip() or None,
+                max(1, int(interval_minutes)),
+                max(0, int(cooldown_days)),
+                max(0, int(inactive_days)),
+                int(use_ai),
+                int(enabled),
+            ),
+        )
+        offer_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+        return self.get_promo_offer(offer_id) or {}
+
+    def get_all_promo_offers(self) -> list[dict[str, Any]]:
+        """Retrieve all promo offers with computed expiry status and send counts."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        rows = cursor.execute(
+            '''
+            SELECT
+                p.*,
+                (SELECT COUNT(*) FROM promo_offer_sends s WHERE s.offer_id = p.id) AS send_count
+            FROM promo_offers p
+            ORDER BY p.id DESC
+            '''
+        ).fetchall()
+        conn.close()
+        offers = []
+        for row in rows:
+            item = dict(row)
+            item["is_expired"] = self._is_offer_expired(item.get("expires_at"))
+            offers.append(item)
+        return offers
+
+    def get_promo_offer(self, offer_id: int) -> Optional[dict[str, Any]]:
+        """Retrieve a single promo offer by ID."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        row = cursor.execute(
+            '''
+            SELECT
+                p.*,
+                (SELECT COUNT(*) FROM promo_offer_sends s WHERE s.offer_id = p.id) AS send_count
+            FROM promo_offers p
+            WHERE p.id = ?
+            ''',
+            (offer_id,),
+        ).fetchone()
+        conn.close()
+        if not row:
+            return None
+        item = dict(row)
+        item["is_expired"] = self._is_offer_expired(item.get("expires_at"))
+        return item
+
+    def get_active_promo_offers(self) -> list[dict[str, Any]]:
+        """Retrieve enabled, non-expired promo offers for WhatsApp support & display."""
+        return [
+            offer
+            for offer in self.get_all_promo_offers()
+            if offer.get("enabled") and not offer.get("is_expired")
+        ]
+
+    def update_promo_offer_banner(
+        self,
+        offer_id: int,
+        banner_image_path: Optional[str],
+        banner_media_id: Optional[str],
+        banner_media_phone_id: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        """Persist the uploaded banner path and Meta media ID for a promo offer."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            '''
+            UPDATE promo_offers
+            SET banner_image_path = ?,
+                banner_media_id = ?,
+                banner_media_phone_id = ?,
+                banner_media_uploaded_at = CASE WHEN ? IS NOT NULL THEN CURRENT_TIMESTAMP ELSE NULL END
+            WHERE id = ?
+            ''',
+            (banner_image_path, banner_media_id, banner_media_phone_id, banner_media_id, offer_id),
+        )
+        conn.commit()
+        conn.close()
+        return self.get_promo_offer(offer_id)
+
+    def set_promo_offer_enabled(self, offer_id: int, enabled: bool) -> Optional[dict[str, Any]]:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE promo_offers SET enabled = ? WHERE id = ?",
+            (int(enabled), offer_id),
+        )
+        conn.commit()
+        conn.close()
+        return self.get_promo_offer(offer_id)
+
+    def delete_promo_offer(self, offer_id: int) -> Optional[dict[str, Any]]:
+        """Delete a promo offer by ID and return the deleted record (or None)."""
+        existing = self.get_promo_offer(offer_id)
+        if not existing:
+            return None
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM promo_offers WHERE id = ?", (offer_id,))
+        conn.commit()
+        conn.close()
+        return existing
+
+    def record_promo_offer_send(self, offer_id: int, client_id: int) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO promo_offer_sends (offer_id, client_id) VALUES (?, ?)",
+            (offer_id, client_id),
+        )
+        conn.commit()
+        conn.close()
+
+    def was_client_sent_promo_offer(
+        self,
+        offer_id: int,
+        client_id: int,
+        cooldown_days: int,
+    ) -> bool:
+        """Return True if this offer was already sent to the client within cooldown_days."""
+        conn = self._connect()
+        cursor = conn.cursor()
+        if cooldown_days <= 0:
+            row = cursor.execute(
+                "SELECT 1 FROM promo_offer_sends WHERE offer_id = ? AND client_id = ? LIMIT 1",
+                (offer_id, client_id),
+            ).fetchone()
+        else:
+            row = cursor.execute(
+                '''
+                SELECT 1 FROM promo_offer_sends
+                WHERE offer_id = ?
+                  AND client_id = ?
+                  AND sent_at >= datetime('now', ?)
+                LIMIT 1
+                ''',
+                (offer_id, client_id, f"-{int(cooldown_days)} days"),
+            ).fetchone()
+        conn.close()
+        return row is not None
+
+    def record_promo_offer_run(self, offer_id: int, summary: str) -> None:
+        conn = self._connect()
+        cursor = conn.cursor()
+        cursor.execute(
+            '''
+            UPDATE promo_offers
+            SET last_run_at = CURRENT_TIMESTAMP,
+                last_run_summary = ?
+            WHERE id = ?
+            ''',
+            (summary, offer_id),
+        )
+        conn.commit()
+        conn.close()
+
+    def get_opted_in_clients_with_visits(
+        self,
+        inactive_days: int = 0,
+        max_visits_per_client: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Retrieve opted-in clients (optionally inactive >= inactive_days) with recent visits."""
+        from datetime import timedelta
+
+        if inactive_days > 0:
+            cutoff = (datetime.now() - timedelta(days=int(inactive_days))).isoformat(
+                timespec="seconds"
+            )
+            return self.get_campaign_canditates_with_visits(
+                cutoff_date=cutoff,
+                max_visits_per_client=max_visits_per_client,
+            )
+
+        conn = self._connect()
+        cursor = conn.cursor()
+        rows = cursor.execute(
+            '''
+            SELECT
+                c.id AS client_id,
+                c.name,
+                c.phone,
+                c.email,
+                c.gender,
+                c.visit_count,
+                c.last_visit_at,
+                v.visit_date,
+                v.services,
+                v.total_amount
+            FROM clients c
+            LEFT JOIN client_visits v ON c.id = v.client_id
+            WHERE c.consent = 1
+            ORDER BY c.id ASC, v.visit_date DESC
+            '''
+        ).fetchall()
+        grouped: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            cid = row["client_id"]
+            if cid not in grouped:
+                grouped[cid] = {
+                    "client_id": cid,
+                    "name": row["name"],
+                    "phone": row["phone"],
+                    "email": row["email"],
+                    "gender": row["gender"],
+                    "visit_count": row["visit_count"],
+                    "last_visit_at": row["last_visit_at"],
+                    "recent_visits": [],
+                }
+            if row["visit_date"] and len(grouped[cid]["recent_visits"]) < max_visits_per_client:
+                grouped[cid]["recent_visits"].append(
+                    {
+                        "visit_date": row["visit_date"],
+                        "services": row["services"],
+                        "total_amount": row["total_amount"],
+                    }
+                )
+        conn.close()
+        return list(grouped.values())
+
 
 if __name__ == "__main__":
     repo = DatabaseRepository()

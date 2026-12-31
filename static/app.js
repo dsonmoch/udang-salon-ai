@@ -20,6 +20,8 @@
     report: "Sales Report",
     checkin: "Reception Check-In",
     clients: "Clients",
+    offers: "Offers",
+    schedulers: "Schedulers",
     transactions: "Transactions",
     campaigns: "AI Campaigns",
     support: "Support Chat",
@@ -32,11 +34,14 @@
     clients: [],
     visits: [],
     offers: [],
+    promoOffers: [],
     pendingOffers: [],
     approvedOffers: [],
     schedulerSettings: null,
     headerImageStatus: null,
     selectedServices: new Set(),
+    pendingBannerDataUrl: null,
+    pendingBannerFilename: null,
     activeThreadId: null,
     threadPendingOffers: [],
     draftDecisions: {},
@@ -71,6 +76,19 @@
       day: "numeric",
       month: "short",
       year: "numeric",
+    });
+  }
+
+  function formatDateTimeShort(iso) {
+    if (!iso) return "Not scheduled";
+    const normalized = String(iso).includes("T") ? iso : `${String(iso).replace(" ", "T")}Z`;
+    const parsed = new Date(normalized);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
     });
   }
 
@@ -164,7 +182,7 @@
 
   async function loadAllData() {
     try {
-      const [summary, clients, visits, offers, pendingOffers, approvedOffers, schedSettings, headerStatus] =
+      const [summary, clients, visits, offers, pendingOffers, approvedOffers, schedSettings, headerStatus, promoOffers] =
         await Promise.all([
           api("/dashboard/summary"),
           api("/clients"),
@@ -174,12 +192,14 @@
           api("/offers/approved-unsent"),
           api("/scheduler/settings"),
           api("/campaigns/header-image"),
+          api("/promo-offers"),
         ]);
 
       state.summary = summary;
       state.clients = clients;
       state.visits = visits;
       state.offers = offers;
+      state.promoOffers = promoOffers;
       state.pendingOffers = pendingOffers;
       state.approvedOffers = approvedOffers;
       state.schedulerSettings = schedSettings;
@@ -188,6 +208,7 @@
       renderReport();
       renderClients();
       renderTransactions();
+      renderPromoOffers();
       renderSchedulerSettings();
       renderHeaderImageStatus();
       renderCampaigns();
@@ -207,11 +228,423 @@
     const pendingThanks = state.summary?.kpis?.pending_thank_yous || 0;
     $("headerAlertDot").classList.toggle("hidden", pendingCount === 0 && pendingThanks === 0);
 
-    $("promoSubtitle").textContent =
-      pendingCount > 0
-        ? `${pendingCount} offer draft(s) waiting for your approval`
-        : "Draft personalized offers for inactive clients";
-    $("promoActionBtn").textContent = pendingCount > 0 ? "Review Offers" : "Draft Offers";
+    renderSchedulersView();
+  }
+
+  function renderSchedulersView() {
+    const grid = $("schedulersPageGrid");
+    const navBadge = $("navActiveSchedBadge");
+    const s = state.summary?.scheduler || state.schedulerSettings;
+    if (!grid || !s) return;
+
+    const offerActive = Boolean(s.campaign_job_active || s.enabled);
+    const tyActive = Boolean(s.thank_you_job_active || s.thank_you_enabled);
+    const activePromoJobs = (state.promoOffers || []).filter((o) => o.job_active || (o.enabled && !o.is_expired));
+    const activeCount = (offerActive ? 1 : 0) + (tyActive ? 1 : 0) + activePromoJobs.length;
+
+    if (navBadge) {
+      navBadge.textContent = String(activeCount);
+      navBadge.classList.toggle("hidden", activeCount === 0);
+    }
+
+    const activeOffersBadge = $("navActiveOffersBadge");
+    if (activeOffersBadge) {
+      const liveOffersCount = (state.promoOffers || []).filter((o) => o.enabled && !o.is_expired).length;
+      activeOffersBadge.textContent = String(liveOffersCount);
+      activeOffersBadge.classList.toggle("hidden", liveOffersCount === 0);
+    }
+
+    const jobs = [
+      {
+        type: "offer",
+        title: "Offer Campaign Scheduler",
+        active: offerActive,
+        formId: "settingsOfferForm",
+        meta: [
+          ["Interval", `${s.interval_minutes ?? 1440}m`],
+          ["Cooldown", `${s.cooldown_days ?? 14}d`],
+          ["Target", s.cutoff_date_override ? formatDateShort(s.cutoff_date_override) : `>${s.inactive_days ?? 30}d inactive`],
+          ["Mode", s.offer_mode === "text" ? "Normal Text" : (s.effective_offer_template_name || "salon_custom_offer")],
+          ["Next run", offerActive ? formatDateTimeShort(s.campaign_next_run_at) : "Paused"],
+          ["Personalization", s.offer_use_ai ? "AI Draft" : "Fixed Text"],
+        ],
+        summary: s.last_run_at
+          ? `Last run ${formatDateTimeShort(s.last_run_at)} — ${s.last_run_summary || ""}`
+          : "Last run: Never",
+      },
+      {
+        type: "thank_you",
+        title: "New-Client / Thank-You Scheduler",
+        active: tyActive,
+        formId: "thankYouSettingsForm",
+        meta: [
+          ["Delay after visit", `${s.thank_you_delay_minutes ?? 45}m`],
+          ["Check every", `${s.thank_you_check_interval_minutes ?? 5}m`],
+          ["Audience", s.thank_you_new_clients_only ? "New clients only" : "All opted-in visits"],
+          ["Mode", s.thank_you_wa_template_name || "Normal Text"],
+          ["Next run", tyActive ? formatDateTimeShort(s.thank_you_next_run_at) : "Paused"],
+          ["Pending visits", String(state.summary?.kpis?.pending_thank_yous ?? 0)],
+        ],
+        summary: s.thank_you_last_run_at
+          ? `Last run ${formatDateTimeShort(s.thank_you_last_run_at)} — ${s.thank_you_last_run_summary || ""}`
+          : "Last run: Never",
+      },
+    ];
+
+    grid.innerHTML = jobs
+      .map(
+        (job) => `
+        <div class="sched-status-card">
+          <div class="sched-status-head">
+            <strong>${escapeHtml(job.title)}</strong>
+            <span class="status-badge ${job.active ? "green" : "amber"}">${job.active ? "Running" : "Paused"}</span>
+          </div>
+          <div class="sched-meta">
+            ${job.meta.map(([k, v]) => `<span>${escapeHtml(k)}: <strong>${escapeHtml(v)}</strong></span>`).join("")}
+          </div>
+          <p class="sched-summary">${escapeHtml(job.summary)}</p>
+          <div class="offer-card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-secondary-sm" data-sched-edit="${job.formId}">Edit</button>
+            <button type="button" class="btn-primary-sm" data-sched-run="${job.type}">Run Now</button>
+            ${
+              job.active
+                ? `<button type="button" class="btn-secondary-sm" data-sched-stop="${job.type}">Stop</button>`
+                : `<button type="button" class="btn-primary-sm" data-sched-start="${job.type}">Resume</button>`
+            }
+            <button type="button" class="btn-danger-sm" data-sched-delete="${job.type}">Delete</button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    grid.querySelectorAll("[data-sched-start]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const jobType = btn.dataset.schedStart;
+        btn.disabled = true;
+        try {
+          await api(`/scheduler/${jobType}/start`, { method: "POST" });
+          showToast(`${jobType === "offer" ? "Offer Campaign" : "Thank-You"} scheduler resumed.`);
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    grid.querySelectorAll("[data-sched-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchView("settings");
+        const target = $(btn.dataset.schedEdit);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+
+    grid.querySelectorAll("[data-sched-run]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.schedRun === "offer") {
+          handleRunSchedulerNow(btn);
+        } else {
+          handleRunThankYouNow();
+        }
+      });
+    });
+
+    grid.querySelectorAll("[data-sched-stop]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const jobType = btn.dataset.schedStop;
+        btn.disabled = true;
+        try {
+          await api(`/scheduler/${jobType}/stop`, { method: "POST" });
+          showToast(`${jobType === "offer" ? "Offer Campaign" : "Thank-You"} scheduler stopped.`);
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    grid.querySelectorAll("[data-sched-delete]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const jobType = btn.dataset.schedDelete;
+        btn.disabled = true;
+        try {
+          await api(`/scheduler/${jobType}`, { method: "DELETE" });
+          showToast(`${jobType === "offer" ? "Offer Campaign" : "Thank-You"} scheduler deleted & reset.`);
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    // Append active/configured promo offer scheduler cards
+    const promoHtml = (state.promoOffers || [])
+      .filter((o) => !o.is_expired)
+      .map(
+        (o) => `
+        <div class="sched-status-card">
+          <div class="sched-status-head">
+            <strong>Offer: ${escapeHtml(o.title)}</strong>
+            <span class="status-badge ${o.enabled ? "green" : "amber"}">${o.enabled ? "Running" : "Paused"}</span>
+          </div>
+          <div class="sched-meta">
+            <span>Interval: <strong>${o.interval_minutes}m</strong></span>
+            <span>Cooldown: <strong>${o.cooldown_days}d</strong></span>
+            <span>Sent: <strong>${o.send_count || 0}</strong></span>
+            <span>Expires: <strong>${o.expires_at ? formatDateTimeShort(o.expires_at) : "Never"}</strong></span>
+            <span>Next run: <strong>${o.enabled ? formatDateTimeShort(o.next_run_at) : "Paused"}</strong></span>
+            <span>Audience: <strong>${o.inactive_days > 0 ? `>${o.inactive_days}d inactive` : "All opted-in"}</strong></span>
+          </div>
+          <p class="sched-summary">${o.last_run_at ? `Last run ${formatDateTimeShort(o.last_run_at)} — ${escapeHtml(o.last_run_summary || "")}` : "Last run: Never"}</p>
+          <div class="offer-card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-secondary-sm" data-view-offers-jump="1">View Offer</button>
+            <button type="button" class="btn-primary-sm" data-po-send="${o.id}">Send Now</button>
+            ${
+              o.enabled
+                ? `<button type="button" class="btn-secondary-sm" data-po-stop="${o.id}">Stop</button>`
+                : `<button type="button" class="btn-primary-sm" data-po-start="${o.id}">Resume</button>`
+            }
+            <button type="button" class="btn-danger-sm" data-po-delete="${o.id}">Delete</button>
+          </div>
+        </div>`
+      )
+      .join("");
+    if (promoHtml) {
+      grid.insertAdjacentHTML("beforeend", promoHtml);
+      bindPromoOfferCardActions(grid);
+      grid.querySelectorAll("[data-view-offers-jump]").forEach((btn) => {
+        btn.addEventListener("click", () => switchView("offers"));
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Promo Offers (Banner, Auto-Expiry, Interval & Support Chat Visibility)
+  // -------------------------------------------------------------------------
+
+  function renderPromoOffers() {
+    const grid = $("promoOffersGrid");
+    if (!grid) return;
+
+    const offers = state.promoOffers || [];
+    if (!offers.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No promotional offers created yet. Create your first offer above!</div>`;
+      return;
+    }
+
+    grid.innerHTML = offers
+      .map((o) => {
+        const statusLabel = o.is_expired ? "Expired" : o.enabled ? "Active" : "Paused";
+        const statusClass = o.is_expired ? "red" : o.enabled ? "green" : "amber";
+        const bannerHtml = o.preview_url
+          ? `<img src="${escapeHtml(o.preview_url)}" alt="${escapeHtml(o.title)}" />`
+          : `<span>No Offer Banner</span>`;
+        return `
+          <div class="promo-offer-card">
+            <div class="promo-offer-banner">${bannerHtml}</div>
+            <div class="promo-offer-body">
+              <div class="sched-status-head">
+                <strong>${escapeHtml(o.title)}</strong>
+                <span class="status-badge ${statusClass}">${statusLabel}</span>
+              </div>
+              ${o.discount_label ? `<div><span class="trend-pill positive">${escapeHtml(o.discount_label)}</span></div>` : ""}
+              <p>${escapeHtml(o.description)}</p>
+              <div class="sched-meta">
+                <span>Interval: <strong>${o.interval_minutes}m</strong></span>
+                <span>Sent: <strong>${o.send_count || 0}</strong></span>
+                <span>Cooldown: <strong>${o.cooldown_days}d</strong></span>
+                <span>Expires: <strong>${o.expires_at ? formatDateTimeShort(o.expires_at) : "Never"}</strong></span>
+                <span>Audience: <strong>${o.inactive_days > 0 ? `>${o.inactive_days}d inactive` : "All opted-in"}</strong></span>
+                <span>Mode: <strong>${o.use_ai ? "AI Personal" : "Fixed Text"}</strong></span>
+              </div>
+              ${o.last_run_at ? `<p class="sched-summary">Last run ${formatDateTimeShort(o.last_run_at)} — ${escapeHtml(o.last_run_summary || "")}</p>` : ""}
+              <div class="offer-card-actions" style="margin-top:auto;padding-top:6px;">
+                ${!o.is_expired ? `<button type="button" class="btn-primary-sm" data-po-send="${o.id}">Send Now</button>` : ""}
+                ${
+                  o.is_expired
+                    ? ""
+                    : o.enabled
+                    ? `<button type="button" class="btn-secondary-sm" data-po-stop="${o.id}">Stop</button>`
+                    : `<button type="button" class="btn-primary-sm" data-po-start="${o.id}">Resume</button>`
+                }
+                <button type="button" class="btn-danger-sm" data-po-delete="${o.id}">Delete</button>
+              </div>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    bindPromoOfferCardActions(grid);
+  }
+
+  function bindPromoOfferCardActions(container) {
+    container.querySelectorAll("[data-po-send]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.poSend;
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+        const alert = $("poAlert");
+        try {
+          const res = await api(`/promo-offers/${id}/send-now`, { method: "POST" });
+          const errors = (res.details || [])
+            .filter((d) => d.error)
+            .map((d) => `${d.phone}: ${d.error}`);
+          if (res.failed_count && errors.length && alert) {
+            alert.textContent = `${res.summary} — ${errors.join(" | ")}`;
+            alert.className = "alert-banner";
+          } else if (alert) {
+            alert.textContent = res.summary || "Offer sent!";
+            alert.className = "alert-banner success";
+          }
+          showToast(res.summary || "Offer run finished.", Boolean(res.failed_count));
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Send Now";
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-po-stop]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await api(`/promo-offers/${btn.dataset.poStop}/stop`, { method: "POST" });
+          showToast("Offer paused.");
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-po-start]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await api(`/promo-offers/${btn.dataset.poStart}/start`, { method: "POST" });
+          showToast("Offer resumed.");
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-po-delete]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await api(`/promo-offers/${btn.dataset.poDelete}`, { method: "DELETE" });
+          showToast("Offer deleted.");
+          await loadAllData();
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function clearPendingOfferBanner() {
+    state.pendingBannerDataUrl = null;
+    state.pendingBannerFilename = null;
+    $("poBannerPreview").innerHTML = `<span>No Banner</span>`;
+    $("poClearBannerBtn").classList.add("hidden");
+    $("poBannerFileInput").value = "";
+  }
+
+  async function handleOfferBannerSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      showToast("Banner must be JPG or PNG.", true);
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("Banner must be 5 MB or smaller.", true);
+      e.target.value = "";
+      return;
+    }
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not read banner file."));
+      reader.readAsDataURL(file);
+    });
+    state.pendingBannerDataUrl = dataUrl;
+    state.pendingBannerFilename = file.name;
+    $("poBannerPreview").innerHTML = `<img src="${dataUrl}" alt="Banner preview" />`;
+    $("poClearBannerBtn").classList.remove("hidden");
+  }
+
+  async function handleCreatePromoOffer(e) {
+    e.preventDefault();
+    const rawExpiry = $("poExpiresAt").value;
+    const payload = {
+      title: $("poTitle").value.trim(),
+      discount_label: $("poDiscount").value.trim() || null,
+      description: $("poDescription").value.trim(),
+      expires_at: rawExpiry ? `${rawExpiry}:00` : null,
+      interval_minutes: Number($("poInterval").value),
+      cooldown_days: Number($("poCooldown").value),
+      inactive_days: Number($("poInactiveDays").value),
+      banner_image_url: $("poBannerUrl").value.trim() || null,
+      banner_filename: state.pendingBannerFilename,
+      banner_data_url: state.pendingBannerDataUrl,
+      use_ai: $("poUseAi").checked,
+      enabled: $("poEnabled").checked,
+    };
+
+    const btn = $("poSubmitBtn");
+    const alert = $("poAlert");
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      const created = await api("/promo-offers", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      $("promoOfferForm").reset();
+      $("poInterval").value = 1440;
+      $("poCooldown").value = 14;
+      $("poInactiveDays").value = 0;
+      $("poUseAi").checked = true;
+      $("poEnabled").checked = true;
+      clearPendingOfferBanner();
+
+      if (created.banner_upload_warning) {
+        alert.textContent = `Offer created, but Meta banner upload had an issue: ${created.banner_upload_warning}`;
+        alert.className = "alert-banner";
+        showToast("Offer created (banner upload warning).", true);
+      } else {
+        alert.textContent = `Offer "${created.title}" created and active!`;
+        alert.className = "alert-banner success";
+        showToast(`Offer "${created.title}" created!`);
+      }
+      await loadAllData();
+    } catch (err) {
+      alert.textContent = err.message;
+      alert.className = "alert-banner";
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Create Offer";
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -244,6 +677,54 @@
     renderHabitsChart();
     renderServicePie();
     renderClientInsights();
+    renderDashboardScheduler();
+  }
+
+  function renderDashboardScheduler() {
+    const grid = $("dashSchedulerGrid");
+    const s = state.summary?.scheduler || state.schedulerSettings;
+    if (!grid || !s) return;
+
+    const offerActive = Boolean(s.campaign_job_active || s.enabled);
+    const tyActive = Boolean(s.thank_you_job_active || s.thank_you_enabled);
+    const offerCutoff = s.cutoff_date_override
+      ? formatDateShort(s.cutoff_date_override)
+      : `>${s.inactive_days ?? 30}d inactive`;
+    const offerModeLabel = s.offer_mode === "text" ? "Normal Text" : `Template (${s.effective_offer_template_name || "salon_custom_offer"})`;
+    const tyAudience = s.thank_you_new_clients_only ? "New clients only" : "All opted-in visits";
+
+    grid.innerHTML = `
+      <div class="sched-status-card">
+        <div class="sched-status-head">
+          <strong>Offer Campaign Scheduler</strong>
+          <span class="status-badge ${offerActive ? "green" : "amber"}">${offerActive ? "Running" : "Paused"}</span>
+        </div>
+        <div class="sched-meta">
+          <span>Interval: <strong>${s.interval_minutes ?? 1440}m</strong></span>
+          <span>Cooldown: <strong>${s.cooldown_days ?? 14}d</strong></span>
+          <span>Target: <strong>${escapeHtml(offerCutoff)}</strong></span>
+          <span>Mode: <strong>${escapeHtml(offerModeLabel)}</strong></span>
+          <span>Next run: <strong>${offerActive ? formatDateTimeShort(s.campaign_next_run_at) : "Paused"}</strong></span>
+          <span>Personalization: <strong>${s.offer_use_ai ? "AI Draft" : "Fixed Text"}</strong></span>
+        </div>
+        <p class="sched-summary">${s.last_run_at ? `Last run ${formatDateTimeShort(s.last_run_at)} — ${escapeHtml(s.last_run_summary || "")}` : "Last run: Never"}</p>
+      </div>
+      <div class="sched-status-card">
+        <div class="sched-status-head">
+          <strong>New-Client / Thank-You Scheduler</strong>
+          <span class="status-badge ${tyActive ? "green" : "amber"}">${tyActive ? "Running" : "Paused"}</span>
+        </div>
+        <div class="sched-meta">
+          <span>Delay after visit: <strong>${s.thank_you_delay_minutes ?? 45}m</strong></span>
+          <span>Check every: <strong>${s.thank_you_check_interval_minutes ?? 5}m</strong></span>
+          <span>Audience: <strong>${escapeHtml(tyAudience)}</strong></span>
+          <span>Mode: <strong>${s.thank_you_wa_template_name ? escapeHtml(s.thank_you_wa_template_name) : "Normal Text"}</strong></span>
+          <span>Next run: <strong>${tyActive ? formatDateTimeShort(s.thank_you_next_run_at) : "Paused"}</strong></span>
+          <span>Pending visits: <strong>${state.summary?.kpis?.pending_thank_yous ?? 0}</strong></span>
+        </div>
+        <p class="sched-summary">${s.thank_you_last_run_at ? `Last run ${formatDateTimeShort(s.thank_you_last_run_at)} — ${escapeHtml(s.thank_you_last_run_summary || "")}` : "Last run: Never"}</p>
+      </div>
+    `;
   }
 
   function renderHabitsChart() {
@@ -735,6 +1216,8 @@
   function renderSchedulerSettings() {
     const s = state.schedulerSettings;
     if (!s) return;
+
+    // AI Campaigns tab quick card
     $("schedEnabled").checked = Boolean(s.enabled);
     $("schedInterval").value = s.interval_minutes ?? 1440;
     $("schedInactiveDays").value = s.inactive_days ?? 30;
@@ -747,7 +1230,50 @@
     const tag = $("schedStatusTag");
     tag.textContent = s.enabled ? `Active (every ${s.interval_minutes}m)` : "Paused";
     $("schedLastRunNote").textContent = s.last_run_at
-      ? `Last run: ${formatDateShort(s.last_run_at)} — ${s.last_run_summary || ""}`
+      ? `Last run: ${formatDateTimeShort(s.last_run_at)} — ${s.last_run_summary || ""}`
+      : "Last run: Never";
+
+    // Settings tab: Post-Visit / New-Client Thank-You card
+    $("tyEnabled").checked = Boolean(s.thank_you_enabled);
+    $("tyNewClientsOnly").checked = Boolean(s.thank_you_new_clients_only);
+    $("tyDelayMinutes").value = s.thank_you_delay_minutes ?? 45;
+    $("tyCheckInterval").value = s.thank_you_check_interval_minutes ?? 5;
+    $("tyGoogleReviewUrl").value = s.thank_you_google_review_url || s.effective_google_review_url || "";
+    $("tyInstagramUrl").value = s.thank_you_instagram_url || s.effective_instagram_url || "";
+    $("tyWaTemplateName").value = s.thank_you_wa_template_name || "";
+    $("tyWaTemplateLang").value = s.thank_you_wa_template_lang || "en";
+    $("tyMessageTemplate").value = s.effective_thank_you_message || "";
+    $("tyStatusTag").textContent = s.thank_you_enabled
+      ? `Running (delay ${s.thank_you_delay_minutes ?? 45}m)`
+      : "Paused";
+    $("tyRunMeta").textContent = s.thank_you_last_run_at
+      ? `Last run: ${formatDateTimeShort(s.thank_you_last_run_at)} — ${s.thank_you_last_run_summary || ""}`
+      : s.thank_you_enabled && s.thank_you_next_run_at
+      ? `Next run: ${formatDateTimeShort(s.thank_you_next_run_at)}`
+      : "Last run: Never";
+
+    // Settings tab: Automated Offer Campaign card
+    $("setOfferEnabled").checked = Boolean(s.enabled);
+    $("setOfferUseAi").checked = s.offer_use_ai !== 0;
+    $("setOfferInterval").value = s.interval_minutes ?? 1440;
+    $("setOfferInactiveDays").value = s.inactive_days ?? 30;
+    $("setOfferCooldownDays").value = s.cooldown_days ?? 14;
+    $("setOfferMaxVisits").value = s.max_visits_per_client ?? 3;
+    $("setOfferCutoffOverride").value = s.cutoff_date_override
+      ? String(s.cutoff_date_override).slice(0, 16)
+      : "";
+    $("setOfferMode").value = s.offer_mode === "text" ? "text" : "template";
+    $("setOfferTemplateName").value = s.offer_wa_template_name || "";
+    $("setOfferTemplateLang").value = s.offer_wa_template_lang || "en";
+    $("setOfferSystemPrompt").value = s.effective_offer_system_prompt || "";
+    $("setOfferFallbackMessage").value = s.effective_offer_fallback_message || "";
+    $("settingsOfferStatusTag").textContent = s.enabled
+      ? `Running (every ${s.interval_minutes}m)`
+      : "Paused";
+    $("setOfferRunMeta").textContent = s.last_run_at
+      ? `Last run: ${formatDateTimeShort(s.last_run_at)} — ${s.last_run_summary || ""}`
+      : s.enabled && s.campaign_next_run_at
+      ? `Next run: ${formatDateTimeShort(s.campaign_next_run_at)}`
       : "Last run: Never";
   }
 
@@ -775,8 +1301,81 @@
     }
   }
 
-  async function handleRunSchedulerNow() {
-    const btn = $("schedRunNowBtn");
+  async function handleSaveSettingsOffer(e) {
+    e.preventDefault();
+    const rawOverride = $("setOfferCutoffOverride").value;
+    const payload = {
+      enabled: $("setOfferEnabled").checked,
+      interval_minutes: Number($("setOfferInterval").value),
+      inactive_days: Number($("setOfferInactiveDays").value),
+      cutoff_date_override: rawOverride ? `${rawOverride}:00` : null,
+      cooldown_days: Number($("setOfferCooldownDays").value),
+      max_visits_per_client: Number($("setOfferMaxVisits").value),
+      offer_mode: $("setOfferMode").value,
+      offer_wa_template_name: $("setOfferTemplateName").value.trim(),
+      offer_wa_template_lang: $("setOfferTemplateLang").value.trim() || "en",
+      offer_use_ai: $("setOfferUseAi").checked,
+      offer_system_prompt: $("setOfferSystemPrompt").value.trim(),
+      offer_fallback_message: $("setOfferFallbackMessage").value.trim(),
+    };
+    const btn = $("setOfferSaveBtn");
+    btn.disabled = true;
+    try {
+      await api("/scheduler/settings", { method: "PUT", body: JSON.stringify(payload) });
+      showToast("Automated offer settings saved.");
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleSaveThankYouSettings(e) {
+    e.preventDefault();
+    const payload = {
+      thank_you_enabled: $("tyEnabled").checked,
+      thank_you_delay_minutes: Number($("tyDelayMinutes").value),
+      thank_you_check_interval_minutes: Number($("tyCheckInterval").value),
+      thank_you_new_clients_only: $("tyNewClientsOnly").checked,
+      thank_you_google_review_url: $("tyGoogleReviewUrl").value.trim() || null,
+      thank_you_instagram_url: $("tyInstagramUrl").value.trim() || null,
+      thank_you_wa_template_name: $("tyWaTemplateName").value.trim() || null,
+      thank_you_wa_template_lang: $("tyWaTemplateLang").value.trim() || "en",
+      thank_you_message_template: $("tyMessageTemplate").value.trim() || null,
+    };
+    const btn = $("tySaveBtn");
+    btn.disabled = true;
+    try {
+      await api("/scheduler/thank-you-settings", { method: "PUT", body: JSON.stringify(payload) });
+      showToast("Thank-you automation settings saved.");
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleRunThankYouNow() {
+    const btn = $("tyRunNowBtn");
+    btn.disabled = true;
+    btn.textContent = "Sending...";
+    try {
+      const res = await api("/scheduler/run-thank-you-now", { method: "POST" });
+      showToast(res.summary || "Thank-you check completed.", Boolean(res.failed_count));
+      await loadAllData();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send Due Now";
+    }
+  }
+
+  async function handleRunSchedulerNow(triggerBtn = $("schedRunNowBtn")) {
+    const btn = triggerBtn;
+    const origLabel = btn.textContent;
     btn.disabled = true;
     btn.textContent = "Running...";
     try {
@@ -787,7 +1386,7 @@
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Run Now";
+      btn.textContent = origLabel;
     }
   }
 
@@ -1261,7 +1860,7 @@
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
 
-    $("promoActionBtn").addEventListener("click", () => switchView("campaigns"));
+    $("schedViewSettingsBtn").addEventListener("click", () => switchView("settings"));
     $("alertsBtn").addEventListener("click", () => switchView("campaigns"));
 
     $("mobileMenuBtn").addEventListener("click", () => {
@@ -1349,6 +1948,21 @@
     // Transactions filter
     $("txPaymentFilter").addEventListener("change", renderTransactions);
 
+    // Promo Offers
+    $("poPickBannerBtn").addEventListener("click", () => $("poBannerFileInput").click());
+    $("poBannerFileInput").addEventListener("change", handleOfferBannerSelected);
+    $("poClearBannerBtn").addEventListener("click", clearPendingOfferBanner);
+    $("promoOfferForm").addEventListener("submit", handleCreatePromoOffer);
+    $("poResetBtn").addEventListener("click", () => {
+      $("promoOfferForm").reset();
+      $("poInterval").value = 1440;
+      $("poCooldown").value = 14;
+      $("poInactiveDays").value = 0;
+      $("poUseAi").checked = true;
+      $("poEnabled").checked = true;
+      clearPendingOfferBanner();
+    });
+
     // Campaigns & Auto-Scheduler
     $("uploadHeaderImageBtn").addEventListener("click", () =>
       $("campaignHeaderFileInput").click()
@@ -1357,7 +1971,12 @@
     $("saveHeaderImageUrlBtn").addEventListener("click", handleSaveHeaderImageUrl);
     $("removeHeaderImageBtn").addEventListener("click", handleRemoveHeaderImage);
     $("schedulerForm").addEventListener("submit", handleSaveScheduler);
-    $("schedRunNowBtn").addEventListener("click", handleRunSchedulerNow);
+    $("schedRunNowBtn").addEventListener("click", () => handleRunSchedulerNow($("schedRunNowBtn")));
+    $("dashConfigureSchedBtn").addEventListener("click", () => switchView("settings"));
+    $("thankYouSettingsForm").addEventListener("submit", handleSaveThankYouSettings);
+    $("tyRunNowBtn").addEventListener("click", handleRunThankYouNow);
+    $("settingsOfferForm").addEventListener("submit", handleSaveSettingsOffer);
+    $("setOfferRunNowBtn").addEventListener("click", () => handleRunSchedulerNow($("setOfferRunNowBtn")));
     $("draftCampaignForm").addEventListener("submit", handleDraftCampaign);
     $("submitApprovalsBtn").addEventListener("click", handleSubmitApprovals);
     $("sendApprovedBatchBtn").addEventListener("click", async () => {

@@ -133,6 +133,39 @@ class SchedulerSettingsRequest(BaseModel):
     cutoff_date_override: Optional[str] = None
     cooldown_days: int = Field(default=14, ge=0)
     max_visits_per_client: int = Field(default=3, ge=1)
+    offer_mode: Optional[Literal["template", "text"]] = None
+    offer_wa_template_name: Optional[str] = None
+    offer_wa_template_lang: Optional[str] = None
+    offer_use_ai: Optional[bool] = None
+    offer_system_prompt: Optional[str] = None
+    offer_fallback_message: Optional[str] = None
+
+
+class ThankYouSettingsRequest(BaseModel):
+    thank_you_enabled: bool = False
+    thank_you_delay_minutes: int = Field(default=45, ge=0)
+    thank_you_check_interval_minutes: int = Field(default=5, ge=1)
+    thank_you_new_clients_only: bool = False
+    thank_you_message_template: Optional[str] = None
+    thank_you_wa_template_name: Optional[str] = None
+    thank_you_wa_template_lang: Optional[str] = "en"
+    thank_you_google_review_url: Optional[str] = None
+    thank_you_instagram_url: Optional[str] = None
+
+
+class CreatePromoOfferRequest(BaseModel):
+    title: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    discount_label: Optional[str] = None
+    banner_image_url: Optional[str] = None
+    banner_filename: Optional[str] = None
+    banner_data_url: Optional[str] = None
+    expires_at: Optional[str] = None
+    interval_minutes: int = Field(default=1440, ge=1)
+    cooldown_days: int = Field(default=14, ge=0)
+    inactive_days: int = Field(default=0, ge=0)
+    use_ai: bool = True
+    enabled: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +255,8 @@ def dashboard_summary() -> dict[str, Any]:
     def _pct(num: int, den: int) -> int:
         return round((num / den) * 100) if den else 0
 
+    from src.scheduler import get_scheduler_status
+
     return {
         "kpis": {
             "total_revenue": total_revenue,
@@ -253,6 +288,7 @@ def dashboard_summary() -> dict[str, Any]:
             "male_count": male_clients,
             "female_count": female_clients,
         },
+        "scheduler": get_scheduler_status(),
     }
 
 
@@ -674,30 +710,101 @@ def _resolve_offer_header_component(
     )
 
 
+def _resolve_promo_offer_header_component(
+    promo_offer_id: int,
+    fallback_url: Optional[str] = None,
+    force_reupload: bool = False,
+) -> tuple[Optional[dict[str, Any]], bool, Optional[str]]:
+    """Resolve an individual promo offer's banner image, falling back to global header."""
+    offer = repo.get_promo_offer(promo_offer_id)
+    if offer:
+        phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        saved_media_id = offer.get("banner_media_id")
+        if (
+            saved_media_id
+            and not force_reupload
+            and _is_media_id_fresh(
+                offer.get("banner_media_uploaded_at"),
+                offer.get("banner_media_phone_id"),
+                phone_id,
+            )
+        ):
+            return (
+                {"type": "header", "parameters": [{"type": "image", "image": {"id": saved_media_id}}]},
+                True,
+                None,
+            )
+
+        banner_path_str = offer.get("banner_image_path") or ""
+        banner_path = Path(banner_path_str) if banner_path_str else None
+        if banner_path and banner_path.is_file():
+            guessed_mime, _ = mimetypes.guess_type(str(banner_path))
+            mime = guessed_mime if guessed_mime in ("image/jpeg", "image/png") else "image/jpeg"
+            new_media_id, upload_err = _upload_whatsapp_media(banner_path, mime)
+            if new_media_id:
+                repo.update_promo_offer_banner(promo_offer_id, str(banner_path), new_media_id, phone_id)
+                return (
+                    {"type": "header", "parameters": [{"type": "image", "image": {"id": new_media_id}}]},
+                    False,
+                    None,
+                )
+            return None, False, upload_err
+
+        banner_url = (offer.get("banner_image_url") or fallback_url or "").strip()
+        if banner_url and not force_reupload:
+            return (
+                {"type": "header", "parameters": [{"type": "image", "image": {"link": banner_url}}]},
+                False,
+                None,
+            )
+
+    return _resolve_offer_header_component(
+        header_image_url=fallback_url,
+        force_reupload=force_reupload,
+    )
+
+
 def _send_whatsapp_offer(
     to_phone: str,
     client_name: str,
     message_text: str,
     header_image_url: Optional[str] = None,
+    promo_offer_id: Optional[int] = None,
 ) -> tuple[bool, Optional[str]]:
     token = os.getenv("WHATSAPP_TOKEN", "").strip()
     phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     if not token or not phone_id:
         return False, "WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured."
 
-    template_name = os.getenv("WHATSAPP_OFFER_TEMPLATE", "salon_custom_offer").strip()
-    template_lang = os.getenv("WHATSAPP_OFFER_TEMPLATE_LANG", "en").strip()
+    settings = repo.get_scheduler_settings()
+    offer_mode = (settings.get("offer_mode") or "").strip().lower()
+    env_template = os.getenv("WHATSAPP_OFFER_TEMPLATE", "").strip()
+    saved_template = (settings.get("offer_wa_template_name") or "").strip()
+
+    if offer_mode == "text" or (not offer_mode and env_template.lower() == "text"):
+        template_name = "text"
+    else:
+        template_name = saved_template or env_template or "salon_custom_offer"
+
+    template_lang = (
+        settings.get("offer_wa_template_lang")
+        or os.getenv("WHATSAPP_OFFER_TEMPLATE_LANG", "en")
+    ).strip()
 
     url = f"https://graph.facebook.com/v22.0/{phone_id}/messages"
     headers = {"Authorization": f"Bearer {token}"}
     recipient = _format_wa_recipient(to_phone)
 
     if template_name.lower() == "text":
+        body_text = message_text.strip()
+        lower_start = body_text.lower()
+        if client_name and not lower_start.startswith(("hi ", "hi,", "hello", "hey ")):
+            body_text = f"Hi {client_name},\n\n{body_text}"
         payload: dict[str, Any] = {
             "messaging_product": "whatsapp",
             "to": recipient,
             "type": "text",
-            "text": {"body": message_text},
+            "text": {"body": body_text},
         }
         used_cached_media_id = False
     elif template_name.lower() == "hello_world":
@@ -712,11 +819,22 @@ def _send_whatsapp_offer(
         }
         used_cached_media_id = False
     else:
-        header_comp, used_cached_media_id, header_err = _resolve_offer_header_component(
-            header_image_url=header_image_url
-        )
+        import re
+
+        if promo_offer_id is not None:
+            header_comp, used_cached_media_id, header_err = _resolve_promo_offer_header_component(
+                promo_offer_id=promo_offer_id,
+                fallback_url=header_image_url,
+            )
+        else:
+            header_comp, used_cached_media_id, header_err = _resolve_offer_header_component(
+                header_image_url=header_image_url
+            )
         if header_err:
             return False, header_err
+
+        # Meta rejects newlines, tabs, or >4 consecutive spaces in template body params (#132018).
+        clean_param_text = re.sub(r"\s+", " ", message_text).strip()
 
         components: list[dict[str, Any]] = []
         if header_comp:
@@ -726,7 +844,7 @@ def _send_whatsapp_offer(
                 "type": "body",
                 "parameters": [
                     {"type": "text", "text": client_name},
-                    {"type": "text", "text": message_text},
+                    {"type": "text", "text": clean_param_text},
                 ],
             }
         )
@@ -757,10 +875,17 @@ def _send_whatsapp_offer(
     ):
         err_lower = resp.text.lower()
         if any(marker in err_lower for marker in ("media", "131053", "132012", "not found")):
-            new_header, _, reupload_err = _resolve_offer_header_component(
-                header_image_url=header_image_url,
-                force_reupload=True,
-            )
+            if promo_offer_id is not None:
+                new_header, _, reupload_err = _resolve_promo_offer_header_component(
+                    promo_offer_id=promo_offer_id,
+                    fallback_url=header_image_url,
+                    force_reupload=True,
+                )
+            else:
+                new_header, _, reupload_err = _resolve_offer_header_component(
+                    header_image_url=header_image_url,
+                    force_reupload=True,
+                )
             if not reupload_err and new_header:
                 payload["template"]["components"][0] = new_header
                 try:
@@ -886,29 +1011,112 @@ async def receive_whatsapp_webhook(request: Request) -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _send_whatsapp_thank_you(
+    to_phone: str,
+    client_name: str,
+    rendered_text: str,
+    google_review_url: str,
+    instagram_url: str,
+    wa_template_name: Optional[str] = None,
+    wa_template_lang: str = "en",
+) -> tuple[bool, Optional[str]]:
+    token = os.getenv("WHATSAPP_TOKEN", "").strip()
+    phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    if not token or not phone_id:
+        return False, "WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID is not configured."
+
+    url = f"https://graph.facebook.com/v22.0/{phone_id}/messages"
+    headers = {"Authorization": f"Bearer {token}"}
+    recipient = _format_wa_recipient(to_phone)
+
+    if wa_template_name:
+        payload: dict[str, Any] = {
+            "messaging_product": "whatsapp",
+            "to": recipient,
+            "type": "template",
+            "template": {
+                "name": wa_template_name,
+                "language": {"code": wa_template_lang or "en"},
+                "components": [
+                    {
+                        "type": "body",
+                        "parameters": [
+                            {"type": "text", "text": client_name or "valued client"},
+                            {"type": "text", "text": google_review_url or "-"},
+                            {"type": "text", "text": instagram_url or "-"},
+                        ],
+                    }
+                ],
+            },
+        }
+    else:
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": recipient,
+            "type": "text",
+            "text": {"body": rendered_text},
+        }
+
+    try:
+        resp = httpx.post(url, headers=headers, json=payload, timeout=15.0)
+    except httpx.HTTPError as exc:
+        return False, str(exc)
+
+    if 200 <= resp.status_code < 300:
+        return True, None
+    return False, f"HTTP {resp.status_code}: {resp.text}"
+
+
 # ---------------------------------------------------------------------------
-# Auto-Campaign Scheduler Endpoints
+# Auto-Campaign & Thank-You Scheduler Endpoints
 # ---------------------------------------------------------------------------
 
 @router.get("/scheduler/settings")
 def get_scheduler_settings() -> dict[str, Any]:
-    return repo.get_scheduler_settings()
+    from src.scheduler import get_scheduler_status
+
+    return get_scheduler_status()
 
 
 @router.put("/scheduler/settings")
 def update_scheduler_settings(payload: SchedulerSettingsRequest) -> dict[str, Any]:
-    from src.scheduler import sync_scheduler_job
+    from src.scheduler import get_scheduler_status, sync_scheduler_job
 
-    updated = repo.update_scheduler_settings(
+    repo.update_scheduler_settings(
         enabled=payload.enabled,
         interval_minutes=payload.interval_minutes,
         inactive_days=payload.inactive_days,
         cutoff_date_override=payload.cutoff_date_override,
         cooldown_days=payload.cooldown_days,
         max_visits_per_client=payload.max_visits_per_client,
+        offer_mode=payload.offer_mode,
+        offer_wa_template_name=payload.offer_wa_template_name,
+        offer_wa_template_lang=payload.offer_wa_template_lang,
+        offer_use_ai=payload.offer_use_ai,
+        offer_system_prompt=payload.offer_system_prompt,
+        offer_fallback_message=payload.offer_fallback_message,
     )
     sync_scheduler_job()
-    return updated
+    return get_scheduler_status()
+
+
+@router.put("/scheduler/thank-you-settings")
+def update_thank_you_settings(payload: ThankYouSettingsRequest) -> dict[str, Any]:
+    from src.scheduler import get_scheduler_status, sync_scheduler_job
+
+    repo.update_thank_you_settings(
+        thank_you_enabled=payload.thank_you_enabled,
+        thank_you_delay_minutes=payload.thank_you_delay_minutes,
+        thank_you_check_interval_minutes=payload.thank_you_check_interval_minutes,
+        thank_you_new_clients_only=payload.thank_you_new_clients_only,
+        thank_you_message_template=payload.thank_you_message_template,
+        thank_you_wa_template_name=payload.thank_you_wa_template_name,
+        thank_you_wa_template_lang=payload.thank_you_wa_template_lang,
+        thank_you_google_review_url=payload.thank_you_google_review_url,
+        thank_you_instagram_url=payload.thank_you_instagram_url,
+    )
+    sync_scheduler_job()
+    return get_scheduler_status()
 
 
 @router.post("/scheduler/run-now")
@@ -916,6 +1124,40 @@ def run_scheduler_now() -> dict[str, Any]:
     from src.scheduler import run_automated_campaign_job
 
     return run_automated_campaign_job()
+
+
+@router.post("/scheduler/run-thank-you-now")
+def run_thank_you_now() -> dict[str, Any]:
+    from src.scheduler import run_automated_thank_you_job
+
+    return run_automated_thank_you_job()
+
+
+@router.post("/scheduler/{job_type}/start")
+def start_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
+    from src.scheduler import get_scheduler_status, sync_scheduler_job
+
+    repo.set_scheduler_enabled(job_type, True)
+    sync_scheduler_job()
+    return get_scheduler_status()
+
+
+@router.post("/scheduler/{job_type}/stop")
+def stop_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
+    from src.scheduler import get_scheduler_status, sync_scheduler_job
+
+    repo.set_scheduler_enabled(job_type, False)
+    sync_scheduler_job()
+    return get_scheduler_status()
+
+
+@router.delete("/scheduler/{job_type}")
+def delete_scheduler_job(job_type: Literal["offer", "thank_you"]) -> dict[str, Any]:
+    from src.scheduler import get_scheduler_status, sync_scheduler_job
+
+    repo.reset_scheduler_job(job_type)
+    sync_scheduler_job()
+    return get_scheduler_status()
 
 
 # ---------------------------------------------------------------------------
@@ -995,3 +1237,185 @@ def delete_campaign_header_image() -> dict[str, Any]:
             p.unlink()
     repo.clear_header_media()
     return _build_header_status()
+
+
+# ---------------------------------------------------------------------------
+# Salon Promo Offers (with banner, auto-expiry, interval & support chat visibility)
+# ---------------------------------------------------------------------------
+
+BANNERS_DIR = STATIC_DIR / "offer_banners"
+
+
+def _save_offer_banner_from_data_url(
+    offer_id: int,
+    data_url: str,
+) -> tuple[Optional[Path], Optional[str], Optional[str]]:
+    """Decode, save locally under static/offer_banners, and upload banner to Meta."""
+    text = data_url.strip()
+    if "," not in text or not text.startswith("data:"):
+        raise HTTPException(status_code=400, detail="Invalid banner image data URL.")
+    header, b64_data = text.split(",", 1)
+    mime_type = header.split(";")[0][5:].lower().strip()
+    ext = ALLOWED_IMAGE_TYPES.get(mime_type)
+    if not ext:
+        raise HTTPException(status_code=400, detail="Banner must be JPG or PNG.")
+    normalized_mime = "image/jpeg" if ext == ".jpg" else "image/png"
+
+    try:
+        raw_bytes = base64.b64decode(b64_data, validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not decode banner image.") from exc
+    if not raw_bytes or len(raw_bytes) > MAX_HEADER_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="Banner must be 5 MB or smaller.")
+
+    BANNERS_DIR.mkdir(parents=True, exist_ok=True)
+    for old_ext in (".jpg", ".png"):
+        old_path = BANNERS_DIR / f"offer_{offer_id}{old_ext}"
+        if old_path.exists() and old_ext != ext:
+            old_path.unlink()
+
+    target_path = BANNERS_DIR / f"offer_{offer_id}{ext}"
+    target_path.write_bytes(raw_bytes)
+    media_id, upload_err = _upload_whatsapp_media(target_path, normalized_mime)
+    return target_path, media_id, upload_err
+
+
+def _enrich_promo_offer(offer: dict[str, Any]) -> dict[str, Any]:
+    from src.scheduler import PROMO_JOB_PREFIX, scheduler
+
+    banner_path_str = offer.get("banner_image_path") or ""
+    banner_path = Path(banner_path_str) if banner_path_str else None
+    if banner_path and banner_path.is_file():
+        offer["preview_url"] = f"/static/offer_banners/{banner_path.name}?v={int(banner_path.stat().st_mtime)}"
+    else:
+        offer["preview_url"] = offer.get("banner_image_url") or None
+
+    job = scheduler.get_job(f"{PROMO_JOB_PREFIX}{offer['id']}") if scheduler.running else None
+    offer["job_active"] = bool(job)
+    offer["next_run_at"] = (
+        job.next_run_time.isoformat() if job and job.next_run_time else None
+    )
+    return offer
+
+
+@router.get("/promo-offers")
+def list_promo_offers() -> list[dict[str, Any]]:
+    return [_enrich_promo_offer(o) for o in repo.get_all_promo_offers()]
+
+
+@router.post("/promo-offers")
+def create_promo_offer(payload: CreatePromoOfferRequest) -> dict[str, Any]:
+    from src.scheduler import sync_promo_offer_jobs
+
+    offer = repo.create_promo_offer(
+        title=payload.title,
+        description=payload.description,
+        discount_label=payload.discount_label,
+        banner_image_url=payload.banner_image_url,
+        expires_at=payload.expires_at,
+        interval_minutes=payload.interval_minutes,
+        cooldown_days=payload.cooldown_days,
+        inactive_days=payload.inactive_days,
+        use_ai=payload.use_ai,
+        enabled=payload.enabled,
+    )
+    offer_id = offer["id"]
+    upload_warning: Optional[str] = None
+    if payload.banner_data_url:
+        target_path, media_id, upload_err = _save_offer_banner_from_data_url(
+            offer_id, payload.banner_data_url
+        )
+        phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        repo.update_promo_offer_banner(
+            offer_id,
+            str(target_path),
+            media_id,
+            phone_id if media_id else None,
+        )
+        if upload_err:
+            upload_warning = upload_err
+
+    sync_promo_offer_jobs()
+    refreshed = repo.get_promo_offer(offer_id) or offer
+    enriched = _enrich_promo_offer(refreshed)
+    if upload_warning:
+        enriched["banner_upload_warning"] = upload_warning
+    return enriched
+
+
+@router.post("/promo-offers/{offer_id}/banner")
+def upload_promo_offer_banner(
+    offer_id: int,
+    payload: HeaderImageUploadRequest,
+) -> dict[str, Any]:
+    offer = repo.get_promo_offer(offer_id)
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    target_path, media_id, upload_err = _save_offer_banner_from_data_url(
+        offer_id, payload.data_url
+    )
+    phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    repo.update_promo_offer_banner(
+        offer_id,
+        str(target_path),
+        media_id,
+        phone_id if media_id else None,
+    )
+    if upload_err:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Banner saved locally, but Meta upload failed: {upload_err}",
+        )
+    return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
+
+
+@router.post("/promo-offers/{offer_id}/send-now")
+def send_promo_offer_now(offer_id: int) -> dict[str, Any]:
+    from src.scheduler import run_promo_offer_job
+
+    offer = repo.get_promo_offer(offer_id)
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    return run_promo_offer_job(offer_id)
+
+
+@router.post("/promo-offers/{offer_id}/start")
+def start_promo_offer_job(offer_id: int) -> dict[str, Any]:
+    from src.scheduler import sync_promo_offer_jobs
+
+    offer = repo.get_promo_offer(offer_id)
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    if offer.get("is_expired"):
+        raise HTTPException(status_code=400, detail="Cannot resume an expired offer.")
+    repo.set_promo_offer_enabled(offer_id, True)
+    sync_promo_offer_jobs()
+    return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
+
+
+@router.post("/promo-offers/{offer_id}/stop")
+def stop_promo_offer_job(offer_id: int) -> dict[str, Any]:
+    from src.scheduler import sync_promo_offer_jobs
+
+    offer = repo.get_promo_offer(offer_id)
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    repo.set_promo_offer_enabled(offer_id, False)
+    sync_promo_offer_jobs()
+    return _enrich_promo_offer(repo.get_promo_offer(offer_id) or offer)
+
+
+@router.delete("/promo-offers/{offer_id}")
+def delete_promo_offer(offer_id: int) -> dict[str, Any]:
+    from src.scheduler import sync_promo_offer_jobs
+
+    deleted = repo.delete_promo_offer(offer_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Offer not found")
+    banner_path_str = deleted.get("banner_image_path") or ""
+    if banner_path_str:
+        p = Path(banner_path_str)
+        if p.is_file() and BANNERS_DIR.resolve() in p.resolve().parents:
+            p.unlink()
+    sync_promo_offer_jobs()
+    return {"offer_id": offer_id, "deleted": True}

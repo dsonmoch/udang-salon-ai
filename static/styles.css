@@ -250,6 +250,113 @@ code {
   transform: translateY(-1px);
 }
 
+.sidebar-schedulers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 14px 14px;
+}
+
+.sidebar-sched-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-sched-head h3 {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.sidebar-sched-count {
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: rgba(52, 223, 24, 0.22);
+  color: #7bff68;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sidebar-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-sched-empty {
+  margin: 0 !important;
+  font-size: 0.73rem;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.sidebar-sched-item {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sidebar-sched-item-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--lime-pill);
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(52, 223, 24, 0.75);
+}
+
+.sidebar-sched-meta {
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.3;
+}
+
+.sidebar-sched-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.sched-mini-btn {
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 4px 6px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.sched-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.sched-mini-btn.danger {
+  background: rgba(217, 28, 28, 0.28);
+  border-color: rgba(255, 110, 110, 0.35);
+  color: #ffd5d5;
+}
+
+.sched-mini-btn.danger:hover {
+  background: rgba(217, 28, 28, 0.5);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Main Area & Top Bar                                                        */
 /* -------------------------------------------------------------------------- */
@@ -896,7 +1003,8 @@ code {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px 12px;
@@ -907,10 +1015,127 @@ code {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.field textarea {
+  resize: vertical;
+  line-height: 1.45;
+  font-family: inherit;
+}
+
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field textarea:focus {
   border-color: var(--emerald-600);
   box-shadow: 0 0 0 3px rgba(4, 168, 86, 0.12);
+}
+
+.switch-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+
+.sched-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.promo-offers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.promo-offer-card {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #fbfdfb;
+  display: flex;
+  flex-direction: column;
+}
+
+.promo-offer-banner {
+  width: 100%;
+  height: 142px;
+  background: #edf2ee;
+  display: grid;
+  place-items: center;
+  color: var(--ink-subtle);
+  font-size: 0.78rem;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.promo-offer-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.promo-offer-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.promo-offer-body p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #2f3b34;
+}
+
+.sched-status-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  background: #fbfdfb;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sched-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sched-status-head strong {
+  font-size: 0.92rem;
+}
+
+.sched-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.sched-meta span strong {
+  color: var(--ink);
+}
+
+.sched-summary {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+@media (max-width: 860px) {
+  .sched-status-grid,
+  .sched-meta {
+    grid-template-columns: 1fr;
+  }
 }
 
 .field-hint {

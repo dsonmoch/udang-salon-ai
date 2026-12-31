@@ -247,10 +247,28 @@ def create_customer_support_tools(verified_phone: str) -> list:
         repo.update_client_consent(client["id"], int(consent))
         return {"updated": True, "promotional_consent": consent}
 
+    @tool
+    def get_active_offers() -> list[dict[str, Any]]:
+        """Get all currently active, non-expired salon offers and discounts.
+
+        Use this whenever the customer asks about current offers, deals, discounts, or promotions.
+        """
+        offers = repo.get_active_promo_offers()
+        return [
+            {
+                "title": o["title"],
+                "discount": o.get("discount_label"),
+                "description": o["description"],
+                "expires_at": o.get("expires_at"),
+            }
+            for o in offers
+        ]
+
     return [
         get_my_profile,
         get_my_visit_history,
         update_my_promotional_consent,
+        get_active_offers,
     ]
 
 

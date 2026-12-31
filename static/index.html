@@ -61,6 +61,21 @@
             </svg>
             <span>Clients</span>
           </button>
+          <button class="nav-item" data-view="offers" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2Z" />
+            </svg>
+            <span>Offers</span>
+            <span class="nav-badge hidden" id="navActiveOffersBadge">0</span>
+          </button>
+          <button class="nav-item" data-view="schedulers" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <span>Schedulers</span>
+            <span class="nav-badge hidden" id="navActiveSchedBadge">0</span>
+          </button>
         </div>
 
         <div class="nav-group">
@@ -107,16 +122,6 @@
           </a>
         </div>
       </nav>
-
-      <!-- Bottom Dark Retention Card (matches Upgrade Pro card) -->
-      <div class="sidebar-promo">
-        <div class="promo-mark" aria-hidden="true">
-          <span>U</span>
-        </div>
-        <h3>AI Retention</h3>
-        <p id="promoSubtitle">Draft personalized offers for inactive clients</p>
-        <button class="promo-btn" id="promoActionBtn" type="button">Draft Offers</button>
-      </div>
     </aside>
 
     <!-- Main Workspace -->
@@ -321,6 +326,18 @@
             </article>
           </div>
         </div>
+
+        <!-- Live Scheduled Campaigns Status Strip on Dashboard -->
+        <article class="panel mt-18">
+          <div class="panel-header">
+            <div>
+              <h2>Scheduled Campaigns</h2>
+              <p class="panel-subtitle">Live status of your automated offer and new-client / post-visit thank-you schedulers</p>
+            </div>
+            <button type="button" class="btn-secondary-sm" id="dashConfigureSchedBtn">Configure</button>
+          </div>
+          <div class="sched-status-grid" id="dashSchedulerGrid"></div>
+        </article>
       </section>
 
       <!-- VIEW 2: Reception Check-In -->
@@ -679,6 +696,7 @@
             <div class="quick-prompts">
               <button type="button" class="prompt-chip" data-prompt="Can you check my profile and visit count?">My profile</button>
               <button type="button" class="prompt-chip" data-prompt="Show my past salon visits.">Visit history</button>
+              <button type="button" class="prompt-chip" data-prompt="Do you have any current offers or discounts?">Active offers</button>
               <button type="button" class="prompt-chip" data-prompt="STOP promotional messages">STOP promos</button>
             </div>
 
@@ -698,6 +716,7 @@
             <ul class="scope-list">
               <li><strong>get_my_profile</strong> — reads only this caller's summary</li>
               <li><strong>get_my_visit_history</strong> — reads only this caller's visits</li>
+              <li><strong>get_active_offers</strong> — shares active, non-expired salon offers</li>
               <li><strong>update_my_promotional_consent</strong> — handles STOP / opt-in</li>
             </ul>
             <p class="panel-note">
@@ -707,8 +726,261 @@
         </div>
       </section>
 
+      <!-- VIEW: Salon Offers (Banner, Auto-Expiry, Interval & Personalized Sending) -->
+      <section class="view" id="view-offers">
+        <div class="campaigns-top">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Create Promotional Offer</h2>
+                <p class="panel-subtitle">Set offer details, banner image, auto-expiry, and sending interval — clients receive personalized WhatsApp messages and can ask about active offers in support chat</p>
+              </div>
+            </div>
+            <form id="promoOfferForm" class="stack-form">
+              <div class="form-row two">
+                <label class="field">
+                  <span>Offer Title *</span>
+                  <input type="text" id="poTitle" required placeholder="e.g. New Year Glow Offer" />
+                </label>
+                <label class="field">
+                  <span>Discount Badge (optional)</span>
+                  <input type="text" id="poDiscount" placeholder="e.g. 20% OFF" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Offer Description *</span>
+                <textarea id="poDescription" rows="2" required placeholder="e.g. 20% off Hair Spa, Facial, and Cleanup on weekday visits."></textarea>
+              </label>
+              <div class="form-row three">
+                <label class="field">
+                  <span>Auto-Expiry Date &amp; Time</span>
+                  <input type="datetime-local" id="poExpiresAt" />
+                </label>
+                <label class="field">
+                  <span>Send Interval (minutes)</span>
+                  <input type="number" id="poInterval" min="1" value="1440" required />
+                </label>
+                <label class="field">
+                  <span>Cooldown Days (no duplicate)</span>
+                  <input type="number" id="poCooldown" min="0" value="14" required />
+                </label>
+              </div>
+              <div class="form-row three align-end">
+                <label class="field">
+                  <span>Inactive Days (0 = all opted-in)</span>
+                  <input type="number" id="poInactiveDays" min="0" value="0" required />
+                </label>
+                <label class="field">
+                  <span>Banner Image URL (optional)</span>
+                  <input type="url" id="poBannerUrl" placeholder="Or leave blank and upload below" />
+                </label>
+                <div class="switch-stack">
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="poUseAi" checked />
+                    <span class="switch-slider"></span>
+                    <span>AI personalized messages</span>
+                  </label>
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="poEnabled" checked />
+                    <span class="switch-slider"></span>
+                    <span>Enable auto-sending</span>
+                  </label>
+                </div>
+              </div>
+              <div class="header-media-row">
+                <div class="header-media-preview" id="poBannerPreview">
+                  <span>No Banner</span>
+                </div>
+                <div class="header-media-controls">
+                  <div class="form-actions" style="padding-top:0;">
+                    <input type="file" id="poBannerFileInput" accept="image/jpeg,image/png" class="hidden" />
+                    <button type="button" class="btn-secondary-sm" id="poPickBannerBtn">Upload Offer Banner (JPG/PNG)</button>
+                    <button type="button" class="btn-danger-sm hidden" id="poClearBannerBtn">Clear</button>
+                  </div>
+                  <small class="field-hint" id="poBannerHint">Uploaded directly to Meta Media API (no domain needed). Falls back to global Template Header Image if omitted.</small>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="poSubmitBtn">Create Offer</button>
+                <button type="button" class="btn-ghost" id="poResetBtn">Clear</button>
+              </div>
+            </form>
+            <div class="alert-banner hidden" id="poAlert"></div>
+          </article>
+        </div>
+
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Salon Offers</h2>
+              <p class="panel-subtitle">Expired offers auto-stop and disappear from WhatsApp support chat automatically</p>
+            </div>
+          </div>
+          <div class="promo-offers-grid" id="promoOffersGrid"></div>
+        </article>
+      </section>
+
+      <!-- VIEW: Active Schedulers -->
+      <section class="view" id="view-schedulers">
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Active Schedulers</h2>
+              <p class="panel-subtitle">View running automation jobs, run them manually, edit settings, stop, or delete &amp; reset</p>
+            </div>
+            <button type="button" class="btn-secondary-sm" id="schedViewSettingsBtn">Edit Settings</button>
+          </div>
+          <div class="sched-status-grid" id="schedulersPageGrid"></div>
+        </article>
+      </section>
+
       <!-- VIEW 7: Settings -->
       <section class="view" id="view-settings">
+        <div class="campaigns-top">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Post-Visit &amp; New-Client Thank-You Automation</h2>
+                <p class="panel-subtitle">Configure delay interval, audience (new clients only vs all visits), review links, and message text</p>
+              </div>
+              <span class="pill-tag dark" id="tyStatusTag">Paused</span>
+            </div>
+            <form id="thankYouSettingsForm" class="stack-form">
+              <div class="form-row three">
+                <label class="field">
+                  <span>Delay After Visit (minutes)</span>
+                  <input type="number" id="tyDelayMinutes" min="0" value="45" required />
+                </label>
+                <label class="field">
+                  <span>Check Interval (minutes)</span>
+                  <input type="number" id="tyCheckInterval" min="1" value="5" required />
+                </label>
+                <div class="switch-stack">
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="tyEnabled" />
+                    <span class="switch-slider"></span>
+                    <span>Enable auto thank-you</span>
+                  </label>
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="tyNewClientsOnly" />
+                    <span class="switch-slider"></span>
+                    <span>New clients only (1st visit)</span>
+                  </label>
+                </div>
+              </div>
+              <div class="form-row two">
+                <label class="field">
+                  <span>Google Review URL</span>
+                  <input type="url" id="tyGoogleReviewUrl" placeholder="https://g.page/r/..." />
+                </label>
+                <label class="field">
+                  <span>Instagram URL</span>
+                  <input type="url" id="tyInstagramUrl" placeholder="https://instagram.com/..." />
+                </label>
+              </div>
+              <div class="form-row two">
+                <label class="field">
+                  <span>WhatsApp Template Name (optional; blank = normal text)</span>
+                  <input type="text" id="tyWaTemplateName" placeholder="salon_visit_thank_you" />
+                </label>
+                <label class="field">
+                  <span>Template Language</span>
+                  <input type="text" id="tyWaTemplateLang" value="en" placeholder="en or en_US" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Thank-You Message Text (placeholders: <code>{name}</code>, <code>{services}</code>, <code>{google_review_url}</code>, <code>{instagram_url}</code>)</span>
+                <textarea id="tyMessageTemplate" rows="3" placeholder="Hi {name}, thank you for visiting Udang Unisex Salon..."></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="tySaveBtn">Save Thank-You Settings</button>
+                <button type="button" class="btn-secondary-sm" id="tyRunNowBtn">Send Due Now</button>
+              </div>
+            </form>
+            <p class="panel-note" id="tyRunMeta">Last run: Never</p>
+          </article>
+        </div>
+
+        <div class="campaigns-top">
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Automated Offer Campaign &amp; Message Settings</h2>
+                <p class="panel-subtitle">Control schedule interval, cooldown, delivery mode, Meta template, AI prompt, and fallback message</p>
+              </div>
+              <span class="pill-tag dark" id="settingsOfferStatusTag">Paused</span>
+            </div>
+            <form id="settingsOfferForm" class="stack-form">
+              <div class="form-row three">
+                <label class="field">
+                  <span>Run Interval (minutes)</span>
+                  <input type="number" id="setOfferInterval" min="1" value="1440" required />
+                </label>
+                <label class="field">
+                  <span>Inactive Days (auto cutoff)</span>
+                  <input type="number" id="setOfferInactiveDays" min="0" value="30" required />
+                </label>
+                <label class="field">
+                  <span>Cooldown Days (no duplicates)</span>
+                  <input type="number" id="setOfferCooldownDays" min="0" value="14" required />
+                </label>
+              </div>
+              <div class="form-row three align-end">
+                <label class="field">
+                  <span>Cutoff Date Override (optional)</span>
+                  <input type="datetime-local" id="setOfferCutoffOverride" />
+                </label>
+                <label class="field">
+                  <span>Max Visits Context</span>
+                  <input type="number" id="setOfferMaxVisits" min="1" value="3" required />
+                </label>
+                <div class="switch-stack">
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="setOfferEnabled" />
+                    <span class="switch-slider"></span>
+                    <span>Enable auto offers</span>
+                  </label>
+                  <label class="switch-field" style="padding-bottom:0;">
+                    <input type="checkbox" id="setOfferUseAi" checked />
+                    <span class="switch-slider"></span>
+                    <span>Use AI personalization</span>
+                  </label>
+                </div>
+              </div>
+              <div class="form-row three">
+                <label class="field">
+                  <span>Delivery Mode</span>
+                  <select id="setOfferMode">
+                    <option value="template">Meta Template (recommended for &gt;24h)</option>
+                    <option value="text">Normal Text (only inside 24h window)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Meta Template Name</span>
+                  <input type="text" id="setOfferTemplateName" placeholder="salon_custom_offer" />
+                </label>
+                <label class="field">
+                  <span>Template Language</span>
+                  <input type="text" id="setOfferTemplateLang" value="en" placeholder="en or en_US" />
+                </label>
+              </div>
+              <label class="field">
+                <span>AI Offer System Prompt (used when AI personalization is enabled)</span>
+                <textarea id="setOfferSystemPrompt" rows="3"></textarea>
+              </label>
+              <label class="field">
+                <span>Fixed / Fallback Offer Message (used when AI personalization is turned off)</span>
+                <textarea id="setOfferFallbackMessage" rows="2"></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary" id="setOfferSaveBtn">Save Offer Settings</button>
+                <button type="button" class="btn-secondary-sm" id="setOfferRunNowBtn">Run Offers Now</button>
+              </div>
+            </form>
+            <p class="panel-note" id="setOfferRunMeta">Last run: Never</p>
+          </article>
+        </div>
+
         <div class="campaigns-grid">
           <article class="panel">
             <div class="panel-header">
@@ -727,15 +999,14 @@
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Next Steps</h2>
-                <p class="panel-subtitle">Checklist for production launch</p>
+                <h2>Notes</h2>
+                <p class="panel-subtitle">WhatsApp Cloud API rules</p>
               </div>
             </div>
             <ul class="scope-list">
-              <li>Swap <code>MemorySaver</code> for a persistent SQLite checkpointer in LangGraph</li>
-              <li>Switch <code>get_llm()</code> to <code>langchain-google-genai</code> for native Gemini calls</li>
-              <li>Normalize phone numbers (10-digit vs <code>91...</code>) before WhatsApp webhook routing</li>
-              <li>Connect approved offers and 45-min thank-yous to APScheduler + Meta Cloud API</li>
+              <li>Messages outside a 24-hour customer reply window require an approved <strong>Meta template</strong>.</li>
+              <li>Offer messages automatically collapse newlines/extra spaces for template body parameters.</li>
+              <li>Changes saved above persist in SQLite and reschedule <code>APScheduler</code> immediately.</li>
             </ul>
           </article>
         </div>
