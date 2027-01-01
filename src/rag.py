@@ -38,7 +38,6 @@ def _get_collection():
     with _lock:
         if _collection is None:
             import chromadb
-
             chroma_dir = _get_chroma_dir()
             Path(chroma_dir).mkdir(parents=True, exist_ok=True)
             _chroma_client = chromadb.PersistentClient(path=chroma_dir)
